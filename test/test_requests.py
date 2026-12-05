@@ -20,6 +20,10 @@ class FakeResponse:
     def __init__(self, status, payload=None):
         self.status = status
         self._payload = payload
+        self.released = False
+
+    def release(self):
+        self.released = True
 
     async def json(self):
         return self._payload

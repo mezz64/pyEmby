@@ -26,7 +26,7 @@ pip install pyemby
 
 # Usage
 
-`EmbyServer` runs on an asyncio event loop. Pass in your application's running loop. If you pass `loop=None`, pyEmby creates a loop of its own, and `start()` blocks while that loop runs.
+`EmbyServer` runs on asyncio. Create it inside your application's running event loop and pyEmby uses that loop: `start()` returns immediately and the connection runs in the background. Created outside a running loop, pyEmby runs a loop of its own, and `start()` blocks until `stop()`. The `loop` argument is deprecated and no longer needed.
 
 ```python
 import asyncio
@@ -34,8 +34,7 @@ from pyemby import EmbyServer
 
 
 async def main():
-    emby = EmbyServer('192.168.1.10', 'YOUR_API_KEY', port=8096, ssl=False,
-                      loop=asyncio.get_running_loop())
+    emby = EmbyServer('192.168.1.10', 'YOUR_API_KEY', port=8096, ssl=False)
 
     def devices_changed(_):
         for dev_id, device in emby.devices.items():
@@ -72,7 +71,10 @@ await device.media_seek(90)   # seconds
 
 ## `EmbyServer`
 
-`EmbyServer(host, api_key, port=8096, ssl=False, loop=None)`
+`EmbyServer(host, api_key, port=8096, ssl=False, loop=None, session=None, device_id=None)`
+
+* `session`: an `aiohttp.ClientSession` to use. pyEmby never closes a session you pass in; without one, it creates its own and closes it in `stop()`.
+* `device_id`: a stable ID for pyEmby's own session on the server. It defaults to `uuid.getnode()`, which can change between restarts.
 
 ### Callbacks
 * `add_new_devices_callback(callback)`: called when new devices are discovered, or when a known device becomes active again.
@@ -90,7 +92,34 @@ await device.media_seek(90)   # seconds
 ### Functions
 * `start()`: register with the server and open the websocket. This call blocks if pyEmby owns the event loop.
 * `stop()` *(coroutine)*: close the websocket and stop reconnecting
+* `get_server_info()` *(coroutine)*: the server's `/System/Info` as a dictionary, including `Id`, `ServerName` and `Version`. It needs a valid API key, so it checks the connection and the key in one call, and it works without calling `start()`. It raises the exceptions below.
 * `async_get_latest_items(user_id, limit=3, is_played='false', include_item_types='episode')` *(coroutine)*: the most recently added library items for a user
+
+### Errors
+
+`get_server_info()` raises these exceptions, all importable from `pyemby`:
+
+* `EmbyAuthError`: the server rejected the API key (HTTP 401 or 403).
+* `EmbyConnectionError`: the server couldn't be reached, timed out, returned another HTTP error, or didn't answer like an Emby server.
+* `EmbyError`: the base class of both.
+
+```python
+from pyemby import EmbyAuthError, EmbyConnectionError, EmbyServer
+
+emby = EmbyServer('192.168.1.10', 'YOUR_API_KEY', loop=asyncio.get_running_loop())
+try:
+    info = await emby.get_server_info()
+except EmbyAuthError:
+    ...  # ask for a new API key
+except EmbyConnectionError:
+    ...  # retry later
+else:
+    print(info['ServerName'], info['Id'])
+finally:
+    await emby.stop()   # closes pyEmby's own HTTP session
+```
+
+The background connection started by `start()` never raises. It logs failures and keeps retrying.
 
 ## `EmbyDevice`
 

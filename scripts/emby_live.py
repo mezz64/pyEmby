@@ -29,7 +29,7 @@ import os
 import sys
 import time
 
-from pyemby import EmbyServer
+from pyemby import EmbyError, EmbyServer
 from pyemby.constants import API_URL
 
 _LOGGER = logging.getLogger('emby_live')
@@ -173,12 +173,17 @@ async def monitor(emby):
 
 
 async def run(args):
-    emby = EmbyServer(args.host, args.api_key, port=args.port, ssl=args.ssl,
-                      loop=asyncio.get_running_loop())
+    emby = EmbyServer(args.host, args.api_key, port=args.port, ssl=args.ssl)
     try:
         if args.command == 'monitor':
             await monitor(emby)
         elif args.command == 'info':
+            try:
+                info = await emby.get_server_info()
+            except EmbyError as err:
+                raise SystemExit('Cannot use server: {}'.format(err))
+            print('Server: {} (Emby {})'.format(info.get('ServerName'),
+                                                info.get('Version')))
             await wait_registered(emby, args.timeout)
             print_devices(emby)
         elif args.command == 'capture':

@@ -250,7 +250,12 @@ class EmbyDevice(object):
         return self.session.get('SupportsRemoteControl', False)
 
     async def set_playstate(self, state, pos=0):
-        """ Send media commands to server. """
+        """Send a playstate command to this device.
+
+        Raises EmbyAuthError if the API key is rejected, EmbyConnectionError
+        if the server can't be reached, and EmbyError with the server's
+        message if the command is refused (e.g. the session has ended).
+        """
         url = '{}/Sessions/{}/Playing/{}'.format(
             self.server.construct_url(API_URL), self.session_id, state)
         params = {}
@@ -261,11 +266,7 @@ class EmbyDevice(object):
 
         _LOGGER.debug('Playstate URL: %s', url)
 
-        post = await self.server.api_post(url, params)
-        if post is None:
-            _LOGGER.debug('Error sending command.')
-        else:
-            _LOGGER.debug('Post response: %s', post)
+        await self.server._post(url, params)
 
     def media_play(self):
         """ Send play command to device. """

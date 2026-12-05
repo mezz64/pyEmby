@@ -15,7 +15,7 @@ import os
 import unittest
 
 from pyemby import (
-    EmbyAuthError, EmbyConnectionError, EmbyDevice, EmbyServer)
+    EmbyAuthError, EmbyConnectionError, EmbyDevice, EmbyError, EmbyServer)
 from pyemby.constants import API_URL
 
 HOST = os.environ.get('EMBY_HOST')
@@ -118,6 +118,22 @@ class TestLiveServer(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(await bad.register())
         with self.assertRaises(EmbyAuthError):
             await bad.get_server_info()
+
+    async def test_command_to_ended_session_raises(self):
+        """Uses a made-up session ID, so nothing is sent to a player."""
+        gone = EmbyDevice({'Id': 'pyemby-test-no-such-session'}, self.emby)
+        with self.assertRaises(EmbyError) as ctx:
+            await gone.media_pause()
+        self.assertNotIsInstance(ctx.exception,
+                                 (EmbyAuthError, EmbyConnectionError))
+        self.assertIn('404', str(ctx.exception))
+
+        bad = EmbyServer(HOST, 'not-a-real-key', port=PORT, ssl=SSL,
+                         loop=asyncio.get_running_loop())
+        self.addAsyncCleanup(bad.stop)
+        with self.assertRaises(EmbyAuthError):
+            await EmbyDevice({'Id': 'pyemby-test-no-such-session'},
+                             bad).media_pause()
 
     async def test_server_info(self):
         info = await self.emby.get_server_info()

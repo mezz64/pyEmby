@@ -327,24 +327,67 @@ class EmbyServer(object):
             return True
 
     async def api_post(self, url, params):
-        """Make api post request."""
-        post = None
+        """Make api post request.
+
+        Returns the response text, or None on any failure (logged). Use
+        the EmbyDevice playback commands, which raise EmbyError, when the
+        cause of a failure matters.
+        """
         try:
-            post = await _wait_with_timeout(
-                self._get_session().post(
-                    url, params=params, headers=self._headers, ssl=False),
-                DEFAULT_TIMEOUT)
-            if post.status != 204:
-                _LOGGER.error('Error posting Emby data: %s', post.status)
-                return None
-
-            post_result = await post.text()
-            return post_result
-
-        except (aiohttp.ClientError, asyncio.TimeoutError,
-                ConnectionRefusedError) as err:
+            return await self._post(url, params)
+        except EmbyError as err:
             _LOGGER.error('Error posting Emby data: %s', err)
             return None
+
+    async def _post(self, url, params=None):
+        """POST to url and return the response text.
+
+        Raises EmbyAuthError if the API key is rejected, EmbyConnectionError
+        if the server can't be reached or answers with a 5xx error, and
+        EmbyError with the server's message if it refuses the request
+        (e.g. HTTP 404 when the session has ended).
+        """
+        try:
+            response = await _wait_with_timeout(
+                self._get_session().post(
+                    url, params=params or {}, headers=self._headers,
+                    ssl=False),
+                DEFAULT_TIMEOUT)
+        except asyncio.TimeoutError as err:
+            raise EmbyConnectionError(
+                'Timed out connecting to Emby server at {}'.format(
+                    self.construct_url(API_URL))) from err
+        except (aiohttp.ClientError, OSError) as err:
+            raise EmbyConnectionError(
+                'Unable to connect to Emby server at {}: {}'.format(
+                    self.construct_url(API_URL), err)) from err
+
+        try:
+            try:
+                text = await _wait_with_timeout(
+                    response.text(), DEFAULT_TIMEOUT)
+            except (asyncio.TimeoutError, aiohttp.ClientError,
+                    ValueError) as err:
+                if 200 <= response.status < 300:
+                    raise EmbyConnectionError(
+                        'Invalid response from Emby server: {}'.format(
+                            err)) from err
+                text = ''
+        finally:
+            response.release()
+
+        if 200 <= response.status < 300:
+            return text
+        message = 'HTTP {}'.format(response.status)
+        if text.strip():
+            message = '{}: {:.200}'.format(message, text.strip())
+        if response.status in (401, 403):
+            raise EmbyAuthError(
+                'Emby server rejected the API key ({})'.format(message))
+        if response.status >= 500:
+            raise EmbyConnectionError(
+                'Emby server error ({})'.format(message))
+        raise EmbyError('Emby server refused the request ({})'.format(message))
 
     async def api_request(self, url, params, log_errors=True):
         """Make api fetch request.

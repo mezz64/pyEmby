@@ -14,7 +14,8 @@ import asyncio
 import os
 import unittest
 
-from pyemby import EmbyDevice, EmbyServer
+from pyemby import (
+    EmbyAuthError, EmbyConnectionError, EmbyDevice, EmbyServer)
 from pyemby.constants import API_URL
 
 HOST = os.environ.get('EMBY_HOST')
@@ -115,6 +116,21 @@ class TestLiveServer(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(bad.stop)
         with self.assertLogs('pyemby.server', 'ERROR'):
             self.assertFalse(await bad.register())
+        with self.assertRaises(EmbyAuthError):
+            await bad.get_server_info()
+
+    async def test_server_info(self):
+        info = await self.emby.get_server_info()
+        self.assertTrue(info['Id'])
+        self.assertTrue(info['ServerName'])
+        self.assertTrue(info['Version'])
+
+    async def test_wrong_port_is_connection_error(self):
+        wrong = EmbyServer(HOST, API_KEY, port=1, ssl=SSL,
+                           loop=asyncio.get_running_loop())
+        self.addAsyncCleanup(wrong.stop)
+        with self.assertRaises(EmbyConnectionError):
+            await wrong.get_server_info()
 
 
 if __name__ == '__main__':

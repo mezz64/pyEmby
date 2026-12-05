@@ -86,8 +86,7 @@ class ScriptedSession:
 class ReliabilityTestCase(unittest.IsolatedAsyncioTestCase):
 
     def make_server(self, session):
-        server = EmbyServer('emby.local', 'secret',
-                            loop=asyncio.get_running_loop(), session=session)
+        server = EmbyServer('emby.local', 'secret', session=session)
         # No real waiting between retries in tests.
         server._reconnect_delay = lambda fail_count: 0
         self.addAsyncCleanup(server.stop)

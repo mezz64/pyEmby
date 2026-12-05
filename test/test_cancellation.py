@@ -43,7 +43,6 @@ class TestCancellationIsNeverSwallowed(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.session = GatedSession()
         self.server = EmbyServer('emby.local', 'secret',
-                                 loop=asyncio.get_running_loop(),
                                  session=self.session)
         self.server._reconnect_delay = lambda fail_count: 0
 

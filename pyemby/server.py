@@ -11,6 +11,8 @@ import logging
 import json
 import uuid
 import asyncio
+import warnings
+
 import aiohttp
 
 from pyemby.device import EmbyDevice
@@ -81,6 +83,12 @@ class EmbyServer(object):
         Defaults to uuid.getnode(), which can change between restarts (for
         example when a container gets a new network address); each change
         leaves another stale session and device entry on the server.
+
+        loop: deprecated, leave it out. Created inside a running event
+        loop, pyEmby uses that loop and start() returns immediately.
+        Created outside one, pyEmby makes a private loop that start() runs,
+        blocking until stop(); if start() is then called inside a running
+        loop after all, pyEmby switches to it.
         """
         self._host = host
         self._api_key = api_key
@@ -93,14 +101,23 @@ class EmbyServer(object):
         _LOGGER.debug("pyEmby %s initializing new server at: %s",
                       __version__, host)
 
-        if loop is None:
-            _LOGGER.info("Creating our own event loop.")
-            self._event_loop = asyncio.new_event_loop()
-            self._own_loop = True
-        else:
-            _LOGGER.info("Latching onto an existing event loop.")
+        if loop is not None:
+            warnings.warn(
+                'The loop argument of EmbyServer is deprecated and will be '
+                'removed; pyEmby uses the running event loop.',
+                DeprecationWarning, stacklevel=2)
             self._event_loop = loop
             self._own_loop = False
+        else:
+            try:
+                self._event_loop = asyncio.get_running_loop()
+                self._own_loop = False
+            except RuntimeError:
+                # Standalone use: no loop is running, so start() will run
+                # a private one (see _use_running_loop for the exception).
+                _LOGGER.debug("Creating our own event loop.")
+                self._event_loop = asyncio.new_event_loop()
+                self._own_loop = True
 
         # Enable for asyncio debug logging
         # self._event_loop.set_debug(True)
@@ -142,6 +159,26 @@ class EmbyServer(object):
         # collected while running, and so stop() can cancel them.
         self._register_task = None
         self._socket_task = None
+
+    def _use_running_loop(self):
+        """Switch to the running event loop if called inside one.
+
+        Covers a server constructed outside a running loop (so pyEmby made
+        a private one) and then started from inside one, e.g. from a
+        coroutine run with asyncio.run(). Tasks and callbacks must go to
+        the loop that is actually running. No-op outside a running loop.
+        """
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        if running is self._event_loop:
+            return
+        if self._own_loop and not self._event_loop.is_running():
+            self._event_loop.close()
+        _LOGGER.debug('Using the running event loop.')
+        self._event_loop = running
+        self._own_loop = False
 
     def _get_session(self):
         """Return the aiohttp session, creating our own if needed."""
@@ -216,6 +253,7 @@ class EmbyServer(object):
     def start(self):
         """Public method for initiating connectivity with the emby server."""
         self._shutdown = False
+        self._use_running_loop()
         self._register_task = self._event_loop.create_task(
             self._register_loop())
 
@@ -298,6 +336,7 @@ class EmbyServer(object):
 
         Returns True on success, False if the server could not be reached.
         """
+        self._use_running_loop()
         url = '{}/Sessions'.format(self.construct_url(API_URL))
         log = _LOGGER.error if log_errors else _LOGGER.debug
 
@@ -679,6 +718,7 @@ class EmbyServer(object):
             _LOGGER.debug('Client not registered, cannot get items.')
             return
 
+        self._use_running_loop()
         return self._event_loop.create_task(self.async_get_latest_items(
             user_id, limit, is_played, include_item_types))
 

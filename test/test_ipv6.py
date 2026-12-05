@@ -118,8 +118,7 @@ class TestRealServerOverIpv6(unittest.IsolatedAsyncioTestCase):
     async def test_register_and_websocket(self):
         for host in ('::1', '[::1]'):
             with self.subTest(host=host):
-                server = EmbyServer(host, 'secret', port=self.port,
-                                    loop=asyncio.get_running_loop())
+                server = EmbyServer(host, 'secret', port=self.port)
                 try:
                     self.assertTrue(await server.register())
                     self.assertIn('tv.Emby', server.devices)

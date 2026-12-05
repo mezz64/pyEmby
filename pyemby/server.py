@@ -171,7 +171,9 @@ class EmbyServer(object):
         self._new_devices_callbacks = []
         self._stale_devices_callbacks = []
         self._update_callbacks = []
+        self._connection_callbacks = []
 
+        self._connected = False
         self._shutdown = False
         self._registered = False
 
@@ -213,6 +215,16 @@ class EmbyServer(object):
         return self._api_id
 
     @property
+    def connected(self):
+        """True while subscribed to live session updates from the server.
+
+        False before the first connection, while reconnecting after the
+        websocket drops, and after stop(). Device states are not updated
+        while this is False, so a caller may show devices as unavailable.
+        """
+        return self._connected
+
+    @property
     def api_key(self):
         """ Return api key. """
         return self._api_key
@@ -249,6 +261,35 @@ class EmbyServer(object):
         for callback in self._stale_devices_callbacks:
             _LOGGER.debug('Stale Devices callback %s', callback)
             self._event_loop.call_soon(callback, msg)
+
+    def add_connection_callback(self, callback):
+        """Register a callback for connection changes.
+
+        Called with True when live updates start (after the session list
+        has been reloaded, so device states are current) and with False
+        when the connection is lost or stopped.
+        """
+        self._connection_callbacks.append(callback)
+        _LOGGER.debug('Added connection callback to %s', callback)
+
+    def remove_connection_callback(self, callback):
+        """Remove a registered connection callback."""
+        if callback in self._connection_callbacks:
+            self._connection_callbacks.remove(callback)
+
+    def _set_connected(self, connected):
+        """Record the connection state and notify callbacks on a change."""
+        if connected == self._connected:
+            return
+        self._connected = connected
+        if connected:
+            _LOGGER.info('Receiving live updates from Emby server at %s.',
+                         self.construct_url(API_URL))
+        else:
+            _LOGGER.info('No longer receiving updates from Emby server '
+                         'at %s.', self.construct_url(API_URL))
+        for callback in self._connection_callbacks:
+            self._event_loop.call_soon(callback, connected)
 
     def add_update_callback(self, callback, device):
         """Register as callback for when a matching device changes."""
@@ -302,6 +343,7 @@ class EmbyServer(object):
             _LOGGER.info('Closing Emby server websocket.')
             await self.wsck.close()
             self.wsck = None
+        self._set_connected(False)
 
         if self._own_session and self._api_session is not None:
             await self._api_session.close()
@@ -521,6 +563,7 @@ class EmbyServer(object):
                 # the full list now that updates are subscribed: any change
                 # after this point arrives as a message processed below.
                 await self._refresh_sessions()
+                self._set_connected(True)
 
                 while True:
                     msg = await self.wsck.receive()
@@ -545,6 +588,7 @@ class EmbyServer(object):
                 # Any failure reconnects; an unexpected exception type must
                 # not end this task and leave devices frozen. Cancellation
                 # (stop()) is a BaseException and is not caught here.
+                self._set_connected(False)
                 if not self._shutdown:
                     fail_count += 1
                     delay = self._reconnect_delay(fail_count)

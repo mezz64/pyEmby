@@ -12,6 +12,7 @@ IDLE_SESSION = {
     'DeviceId': 'device-1',
     'DeviceName': 'Living Room TV',
     'Client': 'Emby Theater',
+    'ApplicationVersion': '3.0.20',
     'UserName': 'john',
     'SupportsRemoteControl': True,
     'PlayState': {'IsPaused': False},
@@ -70,6 +71,7 @@ class TestDeviceIdentity(unittest.TestCase):
         self.assertEqual(dev.name, 'Living Room TV')
         self.assertEqual(dev.client, 'Emby Theater')
         self.assertEqual(dev.username, 'john')
+        self.assertEqual(dev.app_version, '3.0.20')
         self.assertTrue(dev.supports_remote_control)
 
     def test_missing_fields_return_none(self):
@@ -77,6 +79,7 @@ class TestDeviceIdentity(unittest.TestCase):
         self.assertIsNone(dev.session_id)
         self.assertIsNone(dev.unique_id)
         self.assertIsNone(dev.name)
+        self.assertIsNone(dev.app_version)
         self.assertIsNone(dev.media_title)
         self.assertIsNone(dev.media_position)
         self.assertIsNone(dev.media_runtime)

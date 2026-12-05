@@ -78,6 +78,15 @@ class EmbyDevice(object):
             return None
 
     @property
+    def app_version(self):
+        """Return the client app's version, e.g. '2.0.97'.
+
+        Emby reports this for every session; it changes when the app on
+        the device is updated.
+        """
+        return self.session.get('ApplicationVersion')
+
+    @property
     def media_title(self):
         """ Return title currently playing."""
         try:

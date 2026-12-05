@@ -124,7 +124,7 @@ The background connection started by `start()` never raises. It logs failures an
 ## `EmbyDevice`
 
 ### Properties
-* Identity: `unique_id`, `session_id`, `name`, `client`, `username`, `supports_remote_control`
+* Identity: `unique_id` (the Emby device ID), `session_id`, `name`, `client` (the app, e.g. `Emby for Android`), `app_version` (the app's version), `username`, `supports_remote_control`
 * State: `state` (`Playing`, `Paused`, `Idle`, `Off`), `is_active`, `is_nowplaying`
 * Media: `media_id`, `media_type`, `media_title`, `media_series_title`, `media_season`, `media_episode`, `media_album_name`, `media_artist`, `media_album_artist`, `media_image_url`
 * Progress (in seconds): `media_position`, `media_runtime`, `media_percent_played`
@@ -134,6 +134,19 @@ The background connection started by `start()` never raises. It logs failures an
 * `media_play()`, `media_pause()`, `media_stop()`, `media_next()`, `media_previous()`
 * `media_seek(position)`: seek to `position` seconds
 * `set_playstate(state, pos=0)`: send any Emby playstate command
+
+## Describing devices
+
+To list the server and its clients as devices (for example in Home Assistant's device registry):
+
+| | Server | Each client (`emby.devices[key]`) |
+|---|---|---|
+| Unique ID | `info['Id']` from `get_server_info()` | the device key, `<DeviceId>.<Client>` |
+| Name | `info['ServerName']` | `device.name` |
+| Model | `Emby Server` | `device.client` |
+| Software version | `info['Version']` | `device.app_version` |
+
+One physical device can run several Emby apps. Each app has its own key, so it appears as a separate client.
 
 # Development
 

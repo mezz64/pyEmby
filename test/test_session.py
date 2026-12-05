@@ -115,6 +115,12 @@ class TestApiKeyNotInUrls(unittest.IsolatedAsyncioTestCase):
             self.server.unique_id)), url)
         self.assert_clean(self.session.calls['ws_connect'][0])
 
+    async def test_session_reload(self):
+        await self.server._refresh_sessions()
+        url, _ = self.session.calls['get'][0]
+        self.assertTrue(url.endswith('/Sessions'), url)
+        self.assert_clean(self.session.calls['get'][0])
+
     async def test_playback_command(self):
         device = EmbyDevice({'Id': 'sess-1'}, self.server)
         await device.media_seek(30)

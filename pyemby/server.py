@@ -443,7 +443,7 @@ class EmbyServer(object):
         next session change still arrives as a message.
         """
         url = '{}/Sessions'.format(self.construct_url(API_URL))
-        sessions = await self.api_request(url, {'api_key': self._api_key})
+        sessions = await self.api_request(url, {})
         if sessions is None:
             _LOGGER.debug('Could not reload sessions after connecting; '
                           'waiting for the next update instead.')

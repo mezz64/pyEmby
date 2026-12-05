@@ -18,6 +18,8 @@ from pyemby.constants import (
     __version__, DEFAULT_TIMEOUT, DEFAULT_HEADERS, API_URL, SOCKET_URL,
     RECONNECT_MAX_DELAY, PYEMBY_CLIENT, PYEMBY_DEVICE_NAME,
     STATE_PAUSED, STATE_PLAYING, STATE_IDLE)
+from pyemby.exceptions import (
+    EmbyError, EmbyAuthError, EmbyConnectionError)
 from pyemby.helpers import deprecated_name, clean_none_dict_values
 
 _LOGGER = logging.getLogger(__name__)
@@ -297,9 +299,17 @@ class EmbyServer(object):
         Returns True on success, False if the server could not be reached.
         """
         url = '{}/Sessions'.format(self.construct_url(API_URL))
-        params = {}
+        log = _LOGGER.error if log_errors else _LOGGER.debug
 
-        reg = await self.api_request(url, params, log_errors=log_errors)
+        try:
+            reg = await self._get_json(url)
+        except EmbyAuthError as err:
+            log('%s; check the API key.', err)
+            reg = None
+        except EmbyError as err:
+            log('Error fetching Emby data: %s', err)
+            reg = None
+
         if reg is None:
             self._registered = False
             _LOGGER.debug('Unable to register emby client.')
@@ -339,31 +349,87 @@ class EmbyServer(object):
     async def api_request(self, url, params, log_errors=True):
         """Make api fetch request.
 
-        Failures are logged at error level, or at debug level when
-        log_errors is False (used for repeated registration retries).
+        Returns the decoded JSON, or None on any failure. Failures are
+        logged at error level, or at debug level when log_errors is False
+        (used for repeated registration retries). Use get_server_info() or
+        the EmbyError exceptions when the cause of a failure matters.
         """
         log = _LOGGER.error if log_errors else _LOGGER.debug
-        request = None
         try:
-            request = await _wait_with_timeout(
-                self._get_session().get(
-                    url, params=params, headers=self._headers, ssl=False),
-                DEFAULT_TIMEOUT)
-            if request.status != 200:
-                log('Error fetching Emby data: %s', request.status)
-                return None
-
-            request_json = await request.json()
-            if 'error' in request_json:
-                log('Error converting Emby data to json: %s: %s',
-                              request_json['error']['code'],
-                              request_json['error']['message'])
-                return None
-            return request_json
-        except (aiohttp.ClientError, asyncio.TimeoutError,
-                ConnectionRefusedError) as err:
+            return await self._get_json(url, params)
+        except EmbyError as err:
             log('Error fetching Emby data: %s', err)
             return None
+
+    async def _get_json(self, url, params=None):
+        """GET url and return the decoded JSON body.
+
+        Raises EmbyAuthError if the API key is rejected, EmbyConnectionError
+        if the server can't be reached or doesn't answer with JSON, and
+        EmbyError if the server reports an error in its response.
+        """
+        try:
+            response = await _wait_with_timeout(
+                self._get_session().get(
+                    url, params=params or {}, headers=self._headers,
+                    ssl=False),
+                DEFAULT_TIMEOUT)
+        except asyncio.TimeoutError as err:
+            raise EmbyConnectionError(
+                'Timed out connecting to Emby server at {}'.format(
+                    self.construct_url(API_URL))) from err
+        except (aiohttp.ClientError, OSError) as err:
+            raise EmbyConnectionError(
+                'Unable to connect to Emby server at {}: {}'.format(
+                    self.construct_url(API_URL), err)) from err
+
+        try:
+            if response.status in (401, 403):
+                raise EmbyAuthError(
+                    'Emby server rejected the API key (HTTP {})'.format(
+                        response.status))
+            if response.status != 200:
+                raise EmbyConnectionError(
+                    'Emby server returned HTTP {}'.format(response.status))
+            try:
+                data = await _wait_with_timeout(
+                    response.json(), DEFAULT_TIMEOUT)
+            except asyncio.TimeoutError as err:
+                raise EmbyConnectionError(
+                    'Timed out reading response from Emby server') from err
+            except (aiohttp.ClientError, ValueError) as err:
+                raise EmbyConnectionError(
+                    'Invalid response from Emby server: {}'.format(
+                        err)) from err
+        finally:
+            response.release()
+
+        if isinstance(data, dict) and 'error' in data:
+            error = data['error']
+            if isinstance(error, dict):
+                error = '{}: {}'.format(error.get('code'),
+                                        error.get('message'))
+            raise EmbyError('Emby server reported an error: {}'.format(error))
+        return data
+
+    async def get_server_info(self):
+        """Return the server's /System/Info as a dict.
+
+        The dict includes 'Id' (stable server ID, suitable as a unique
+        ID), 'ServerName' and 'Version'. The endpoint requires a valid API
+        key, so this also checks the key; it can be called before start().
+
+        Raises EmbyAuthError if the API key is rejected, and
+        EmbyConnectionError if the server can't be reached or doesn't look
+        like an Emby server.
+        """
+        url = '{}/System/Info'.format(self.construct_url(API_URL))
+        info = await self._get_json(url)
+        if not isinstance(info, dict) or not info.get('Id'):
+            raise EmbyConnectionError(
+                'Unexpected response from {}; is this an Emby '
+                'server?'.format(url))
+        return info
 
     async def socket_connection(self):
         """ Open websocket connection. """

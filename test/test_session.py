@@ -14,17 +14,15 @@ class TestConstruction(unittest.TestCase):
 
     def test_construct_outside_running_loop(self):
         """Creating the server must not need a running event loop."""
-        loop = asyncio.new_event_loop()
-        self.addCleanup(loop.close)
-        server = EmbyServer('emby.local', 'secret', loop=loop)
+        server = EmbyServer('emby.local', 'secret')
+        self.addCleanup(server._event_loop.close)
         self.assertIsNone(server._api_session)
 
 
 class TestOwnSession(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
-        self.server = EmbyServer('emby.local', 'secret',
-                                 loop=asyncio.get_running_loop())
+        self.server = EmbyServer('emby.local', 'secret')
 
     async def test_session_created_lazily_and_reused(self):
         session = self.server._get_session()
@@ -52,7 +50,6 @@ class TestExternalSession(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.session = FakeSession(result=FakeResponse(200, []))
         self.server = EmbyServer('emby.local', 'secret',
-                                 loop=asyncio.get_running_loop(),
                                  session=self.session)
 
     async def test_external_session_used(self):
@@ -89,7 +86,6 @@ class TestApiKeyNotInUrls(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.session = RecordingSession()
         self.server = EmbyServer('emby.local', 'secret',
-                                 loop=asyncio.get_running_loop(),
                                  session=self.session)
         # register() starts the websocket task; always shut it down.
         self.addAsyncCleanup(self.server.stop)

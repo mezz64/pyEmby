@@ -166,9 +166,9 @@ class TestPyEmbySessionsHidden(ServerTestCase):
 class TestDeviceId(unittest.TestCase):
 
     def make(self, **kwargs):
-        loop = asyncio.new_event_loop()
-        self.addCleanup(loop.close)
-        return EmbyServer('emby.local', 'secret', loop=loop, **kwargs)
+        server = EmbyServer('emby.local', 'secret', **kwargs)
+        self.addCleanup(server._event_loop.close)
+        return server
 
     def test_default_is_node_id(self):
         import uuid

@@ -60,7 +60,6 @@ class TestInjectedLoop(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.session = FakeSession(result=FakeResponse(200, []))
         self.server = EmbyServer('emby.local', 'secret',
-                                 loop=asyncio.get_running_loop(),
                                  session=self.session)
 
     async def test_start_registers_and_opens_socket(self):

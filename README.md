@@ -207,5 +207,6 @@ The *Publish to PyPI* workflow checks that the tag matches the package version, 
 
 # Version history
 
+* **1.11**: Requires Python 3.10+. Fixes for event loop handling, reconnects, stale device states after a reconnect, and IPv6 hosts. Adds distinct exceptions (`EmbyError`, `EmbyAuthError`, `EmbyConnectionError`), `get_server_info()`, connection state (`connected` and connection callbacks), and `EmbyDevice.app_version`. The API key is sent in a header, and pyEmby's own sessions are hidden from `devices`. **Behavior changes:** playback commands now raise `EmbyError` when they fail instead of only logging, and the `loop` argument of `EmbyServer` is deprecated.
 * **1.0+**: Rewritten on asyncio. Device updates arrive over a websocket, so polling is no longer needed.
 * **0.2 and earlier**: A simple, synchronous `requests`-based interface. It is still available from the `0.2` tag and the `original` branch.

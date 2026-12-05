@@ -6,7 +6,7 @@ Copyright (c) 2017-2026 John Mihalic <https://github.com/mezz64>
 Licensed under the MIT license.
 """
 
-__version__ = '1.10'
+__version__ = '1.11'
 
 DEFAULT_TIMEOUT = 10
 

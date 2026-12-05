@@ -26,7 +26,7 @@ pip install pyemby
 
 # Usage
 
-`EmbyServer` runs on an asyncio event loop. Pass in your application's running loop. If you pass `loop=None`, pyEmby creates a loop of its own, and `start()` blocks while that loop runs.
+`EmbyServer` runs on asyncio. Create it inside your application's running event loop and pyEmby uses that loop: `start()` returns immediately and the connection runs in the background. Created outside a running loop, pyEmby runs a loop of its own, and `start()` blocks until `stop()`. The `loop` argument is deprecated and no longer needed.
 
 ```python
 import asyncio
@@ -34,8 +34,7 @@ from pyemby import EmbyServer
 
 
 async def main():
-    emby = EmbyServer('192.168.1.10', 'YOUR_API_KEY', port=8096, ssl=False,
-                      loop=asyncio.get_running_loop())
+    emby = EmbyServer('192.168.1.10', 'YOUR_API_KEY', port=8096, ssl=False)
 
     def devices_changed(_):
         for dev_id, device in emby.devices.items():

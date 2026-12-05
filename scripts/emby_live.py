@@ -165,8 +165,7 @@ async def monitor(emby):
 
 
 async def run(args):
-    emby = EmbyServer(args.host, args.api_key, port=args.port, ssl=args.ssl,
-                      loop=asyncio.get_running_loop())
+    emby = EmbyServer(args.host, args.api_key, port=args.port, ssl=args.ssl)
     try:
         if args.command == 'monitor':
             await monitor(emby)

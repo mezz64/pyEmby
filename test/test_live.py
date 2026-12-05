@@ -36,8 +36,7 @@ async def wait_until(predicate, timeout=15):
 class TestLiveServer(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
-        self.emby = EmbyServer(HOST, API_KEY, port=PORT, ssl=SSL,
-                               loop=asyncio.get_running_loop())
+        self.emby = EmbyServer(HOST, API_KEY, port=PORT, ssl=SSL)
         self.addAsyncCleanup(self.emby.stop)
 
     async def test_register_and_list_devices(self):
@@ -111,8 +110,7 @@ class TestLiveServer(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.emby._socket_task)
 
     async def test_bad_api_key_is_rejected(self):
-        bad = EmbyServer(HOST, 'not-a-real-key', port=PORT, ssl=SSL,
-                         loop=asyncio.get_running_loop())
+        bad = EmbyServer(HOST, 'not-a-real-key', port=PORT, ssl=SSL)
         self.addAsyncCleanup(bad.stop)
         with self.assertLogs('pyemby.server', 'ERROR'):
             self.assertFalse(await bad.register())

@@ -51,7 +51,8 @@ class TestLiveServer(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(key, '{}.{}'.format(device.unique_id,
                                                  device.client))
             # Every property must be readable on real data.
-            for prop in ('name', 'username', 'state', 'is_nowplaying',
+            for prop in ('name', 'username', 'app_version', 'state',
+                         'is_nowplaying',
                          'supports_remote_control', 'media_title',
                          'media_type', 'media_artist', 'media_image_url',
                          'media_position', 'media_runtime',

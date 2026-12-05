@@ -78,10 +78,12 @@ await device.media_seek(90)   # seconds
 * `add_new_devices_callback(callback)`: called when new devices are discovered, or when a known device becomes active again.
 * `add_stale_devices_callback(callback)`: called with the device key when a device is no longer in the session list.
 * `add_update_callback(callback, device_key)` / `remove_update_callback(callback, device_key)`: called with the device key when that device's playback state changes.
+* `add_connection_callback(callback)` / `remove_connection_callback(callback)`: called with `True` when live updates start, and `False` when the connection to the server is lost or stopped. On a reconnect, the session list is reloaded before `True` is reported, so device states are already current.
 
 ### Properties
 * `devices`: dictionary of `EmbyDevice` objects keyed by `<DeviceId>.<Client>`
 * `sessions`: the most recent raw session list from the server
+* `connected`: `True` while pyEmby is receiving live updates. While it is `False`, device states are not being updated, so you may want to show devices as unavailable.
 * `unique_id`: the client ID pyEmby registers with the server
 * `api_key`: the configured API key
 

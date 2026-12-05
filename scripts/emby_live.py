@@ -156,8 +156,16 @@ async def monitor(emby):
     def on_stale(key):
         log('stale', key)
 
+    def on_connection(connected):
+        print('{:7.1f}s  {}'.format(
+            time.monotonic() - started,
+            'connected: receiving live updates' if connected
+            else 'disconnected: device states are not being updated'),
+            flush=True)
+
     emby.add_new_devices_callback(on_new)
     emby.add_stale_devices_callback(on_stale)
+    emby.add_connection_callback(on_connection)
     emby.start()
     print('Monitoring {} (Ctrl-C to quit)'.format(emby.construct_url(API_URL)),
           flush=True)

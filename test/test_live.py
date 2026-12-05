@@ -126,8 +126,7 @@ class TestLiveServer(unittest.IsolatedAsyncioTestCase):
                                  (EmbyAuthError, EmbyConnectionError))
         self.assertIn('404', str(ctx.exception))
 
-        bad = EmbyServer(HOST, 'not-a-real-key', port=PORT, ssl=SSL,
-                         loop=asyncio.get_running_loop())
+        bad = EmbyServer(HOST, 'not-a-real-key', port=PORT, ssl=SSL)
         self.addAsyncCleanup(bad.stop)
         with self.assertRaises(EmbyAuthError):
             await EmbyDevice({'Id': 'pyemby-test-no-such-session'},
@@ -140,8 +139,7 @@ class TestLiveServer(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(info['Version'])
 
     async def test_wrong_port_is_connection_error(self):
-        wrong = EmbyServer(HOST, API_KEY, port=1, ssl=SSL,
-                           loop=asyncio.get_running_loop())
+        wrong = EmbyServer(HOST, API_KEY, port=1, ssl=SSL)
         self.addAsyncCleanup(wrong.stop)
         with self.assertRaises(EmbyConnectionError):
             await wrong.get_server_info()

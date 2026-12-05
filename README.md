@@ -104,7 +104,7 @@ await device.media_seek(90)   # seconds
 ```python
 from pyemby import EmbyAuthError, EmbyConnectionError, EmbyServer
 
-emby = EmbyServer('192.168.1.10', 'YOUR_API_KEY', loop=asyncio.get_running_loop())
+emby = EmbyServer('192.168.1.10', 'YOUR_API_KEY')
 try:
     info = await emby.get_server_info()
 except EmbyAuthError:

@@ -200,8 +200,11 @@ async def run(args):
             action = {'play': device.media_play, 'pause': device.media_pause,
                       'stop': device.media_stop, 'next': device.media_next,
                       'previous': device.media_previous}.get(args.action)
-            await (device.media_seek(args.position) if args.action == 'seek'
-                   else action())
+            try:
+                await (device.media_seek(args.position)
+                       if args.action == 'seek' else action())
+            except EmbyError as err:
+                raise SystemExit('Command failed: {}'.format(err))
             await asyncio.sleep(2)  # let the websocket report the change
             print('After:  {}  {}'.format(device.name, describe(device)))
     finally:

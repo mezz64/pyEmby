@@ -97,16 +97,16 @@ await device.media_seek(90)   # seconds
 
 ### Errors
 
-`get_server_info()` raises these exceptions, all importable from `pyemby`:
+`get_server_info()` and the `EmbyDevice` playback commands raise these exceptions, all importable from `pyemby`:
 
 * `EmbyAuthError`: the server rejected the API key (HTTP 401 or 403).
-* `EmbyConnectionError`: the server couldn't be reached, timed out, returned another HTTP error, or didn't answer like an Emby server.
-* `EmbyError`: the base class of both.
+* `EmbyConnectionError`: the server couldn't be reached, timed out, returned another HTTP error, or didn't answer like an Emby server. For playback commands, only server errors (HTTP 5xx) count here.
+* `EmbyError`: the base class of both. A playback command the server refuses raises `EmbyError` itself, with the server's reason, e.g. `HTTP 404: Session ... not found.` when the app on the device has closed.
 
 ```python
 from pyemby import EmbyAuthError, EmbyConnectionError, EmbyServer
 
-emby = EmbyServer('192.168.1.10', 'YOUR_API_KEY', loop=asyncio.get_running_loop())
+emby = EmbyServer('192.168.1.10', 'YOUR_API_KEY')
 try:
     info = await emby.get_server_info()
 except EmbyAuthError:

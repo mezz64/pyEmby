@@ -81,6 +81,23 @@ class TestLiveServer(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(self.emby.wsck)
         self.assertFalse(self.emby._socket_task.done())
 
+    async def test_connection_state_follows_websocket(self):
+        events = []
+        self.emby.add_connection_callback(events.append)
+        self.emby._reconnect_delay = lambda fail_count: 0
+        self.emby.start()
+        await wait_until(lambda: events == [True])
+        self.assertTrue(self.emby.connected)
+
+        await self.emby.wsck.close()  # simulate the connection dropping
+        await wait_until(lambda: events == [True, False, True])
+        self.assertTrue(self.emby.connected)
+
+        await self.emby.stop()
+        await asyncio.sleep(0)
+        self.assertEqual(events, [True, False, True, False])
+        self.assertFalse(self.emby.connected)
+
     async def test_reconnect_reloads_sessions(self):
         """Dropping the websocket reconnects and reloads the session list
         (the server sends nothing on its own after a reconnect)."""

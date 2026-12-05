@@ -7,6 +7,7 @@ Licensed under the MIT license.
 
 """
 
+import ipaddress
 import logging
 import json
 import uuid
@@ -49,6 +50,25 @@ async def _wait_with_timeout(awaitable, timeout):
         await asyncio.wait({task})
         raise asyncio.TimeoutError()
     return task.result()
+
+def _url_host(host):
+    """Return host as it must appear in a URL.
+
+    IPv6 literals go in brackets (http://[::1]:8096); without them the
+    address's colons run into the port. A zone ID (fe80::1%eth0) is
+    percent-encoded as URLs require. Hostnames, IPv4 addresses and hosts
+    already in brackets are returned unchanged.
+    """
+    host = str(host).strip()
+    address, _, zone = host.partition('%')
+    try:
+        ipv6 = ipaddress.IPv6Address(address)
+    except ValueError:
+        return host
+    if zone:
+        return '[{}%25{}]'.format(ipv6, zone)
+    return '[{}]'.format(ipv6)
+
 
 """
 Some general project notes that don't fit anywhere else:
@@ -254,17 +274,12 @@ class EmbyServer(object):
     def construct_url(self, style):
         """ Return http/https or ws/wss url. """
         if style is API_URL:
-            if self._ssl:
-                return 'https://{}:{}'.format(self._host, self._port)
-            else:
-                return 'http://{}:{}'.format(self._host, self._port)
+            scheme = 'https' if self._ssl else 'http'
         elif style is SOCKET_URL:
-            if self._ssl:
-                return 'wss://{}:{}'.format(self._host, self._port)
-            else:
-                return 'ws://{}:{}'.format(self._host, self._port)
+            scheme = 'wss' if self._ssl else 'ws'
         else:
             return None
+        return '{}://{}:{}'.format(scheme, _url_host(self._host), self._port)
 
     async def _register_loop(self):
         """Register with the server, retrying until it succeeds.

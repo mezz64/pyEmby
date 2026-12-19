@@ -7,16 +7,20 @@ Licensed under the MIT license.
 
 """
 
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
 import ipaddress
 import logging
 import json
 import uuid
 import asyncio
 import warnings
+from typing import Any, TypeVar
 
 import aiohttp
 
-from pyemby.device import EmbyDevice
+from pyemby.device import EmbyDevice, Session
 from pyemby.constants import (
     __version__, DEFAULT_TIMEOUT, DEFAULT_HEADERS, API_URL, SOCKET_URL,
     RECONNECT_MAX_DELAY, PYEMBY_CLIENT, PYEMBY_DEVICE_NAME,
@@ -27,8 +31,10 @@ from pyemby.helpers import deprecated_name, clean_none_dict_values
 
 _LOGGER = logging.getLogger(__name__)
 
+_T = TypeVar('_T')
 
-async def _wait_with_timeout(awaitable, timeout):
+
+async def _wait_with_timeout(awaitable: Awaitable[_T], timeout: float) -> _T:
     """Await with a timeout, like asyncio.wait_for, without losing cancels.
 
     On Python 3.11 and earlier, asyncio.wait_for swallows a cancellation
@@ -55,7 +61,7 @@ async def _wait_with_timeout(awaitable, timeout):
         raise asyncio.TimeoutError()
     return task.result()
 
-def _url_host(host):
+def _url_host(host: str) -> str:
     """Return host as it must appear in a URL.
 
     IPv6 literals go in brackets (http://[::1]:8096); without them the
@@ -91,8 +97,11 @@ everything else can be done with normal methods
 
 class EmbyServer(object):
     """Emby test."""
-    def __init__(self, host, api_key, port=8096, ssl=False, loop=None,
-                 session=None, device_id=None):
+    def __init__(self, host: str, api_key: str, port: int = 8096,
+                 ssl: bool = False,
+                 loop: asyncio.AbstractEventLoop | None = None,
+                 session: aiohttp.ClientSession | None = None,
+                 device_id: str | None = None) -> None:
         """Initialize base class.
 
         session: optional aiohttp.ClientSession to use for all requests.
@@ -115,8 +124,8 @@ class EmbyServer(object):
         self._port = port
         self._ssl = ssl
 
-        self._sessions = None
-        self._devices = {}
+        self._sessions: list[Session] | None = None
+        self._devices: dict[str, EmbyDevice] = {}
 
         _LOGGER.debug("pyEmby %s initializing new server at: %s",
                       __version__, host)
@@ -142,8 +151,8 @@ class EmbyServer(object):
         # Enable for asyncio debug logging
         # self._event_loop.set_debug(True)
 
-        self._api_id = (str(device_id) if device_id is not None
-                        else uuid.getnode())
+        self._api_id: str | int = (str(device_id) if device_id is not None
+                                   else uuid.getnode())
 
         # The API key is sent as a header, never in the URL. Besides keeping
         # it out of URLs and server logs, this matters for how Emby labels
@@ -165,13 +174,13 @@ class EmbyServer(object):
         self._api_session = session
         self._own_session = session is None
 
-        self.wsck = None
+        self.wsck: aiohttp.ClientWebSocketResponse[bool] | None = None
 
         # Callbacks
-        self._new_devices_callbacks = []
-        self._stale_devices_callbacks = []
-        self._update_callbacks = []
-        self._connection_callbacks = []
+        self._new_devices_callbacks: list[Callable[[int], None]] = []
+        self._stale_devices_callbacks: list[Callable[[str], None]] = []
+        self._update_callbacks: list[tuple[Callable[[str], None], str]] = []
+        self._connection_callbacks: list[Callable[[bool], None]] = []
 
         self._connected = False
         self._shutdown = False
@@ -179,10 +188,10 @@ class EmbyServer(object):
 
         # Keep references to background tasks so they are not garbage
         # collected while running, and so stop() can cancel them.
-        self._register_task = None
-        self._socket_task = None
+        self._register_task: asyncio.Task[None] | None = None
+        self._socket_task: asyncio.Task[None] | None = None
 
-    def _use_running_loop(self):
+    def _use_running_loop(self) -> None:
         """Switch to the running event loop if called inside one.
 
         Covers a server constructed outside a running loop (so pyEmby made
@@ -202,20 +211,20 @@ class EmbyServer(object):
         self._event_loop = running
         self._own_loop = False
 
-    def _get_session(self):
+    def _get_session(self) -> aiohttp.ClientSession:
         """Return the aiohttp session, creating our own if needed."""
-        if self._own_session and (self._api_session is None
-                                  or self._api_session.closed):
+        if self._api_session is None or (self._own_session
+                                         and self._api_session.closed):
             self._api_session = aiohttp.ClientSession()
         return self._api_session
 
     @property
-    def unique_id(self):
+    def unique_id(self) -> str | int:
         """Return unique ID for connection to Emby."""
         return self._api_id
 
     @property
-    def connected(self):
+    def connected(self) -> bool:
         """True while subscribed to live session updates from the server.
 
         False before the first connection, while reconnecting after the
@@ -225,44 +234,46 @@ class EmbyServer(object):
         return self._connected
 
     @property
-    def api_key(self):
+    def api_key(self) -> str:
         """ Return api key. """
         return self._api_key
 
     @property
     @deprecated_name('get_sessions')
-    def sessions(self):
+    def sessions(self) -> list[Session] | None:
         """ Return sessions json. """
         return self._sessions
 
     @property
-    def devices(self):
+    def devices(self) -> dict[str, EmbyDevice]:
         """ Return devices dictionary. """
         return self._devices
 
-    def add_new_devices_callback(self, callback):
+    def add_new_devices_callback(self, callback: Callable[[int], None]) -> None:
         """Register as callback for when new devices are added. """
         self._new_devices_callbacks.append(callback)
         _LOGGER.debug('Added new devices callback to %s', callback)
 
-    def _do_new_devices_callback(self, msg):
+    def _do_new_devices_callback(self, msg: int) -> None:
         """Call registered callback functions."""
         for callback in self._new_devices_callbacks:
             _LOGGER.debug('Devices callback %s', callback)
             self._event_loop.call_soon(callback, msg)
 
-    def add_stale_devices_callback(self, callback):
+    def add_stale_devices_callback(
+            self, callback: Callable[[str], None]) -> None:
         """Register as callback for when stale devices exist. """
         self._stale_devices_callbacks.append(callback)
         _LOGGER.debug('Added stale devices callback to %s', callback)
 
-    def _do_stale_devices_callback(self, msg):
+    def _do_stale_devices_callback(self, msg: str) -> None:
         """Call registered callback functions."""
         for callback in self._stale_devices_callbacks:
             _LOGGER.debug('Stale Devices callback %s', callback)
             self._event_loop.call_soon(callback, msg)
 
-    def add_connection_callback(self, callback):
+    def add_connection_callback(
+            self, callback: Callable[[bool], None]) -> None:
         """Register a callback for connection changes.
 
         Called with True when live updates start (after the session list
@@ -272,12 +283,13 @@ class EmbyServer(object):
         self._connection_callbacks.append(callback)
         _LOGGER.debug('Added connection callback to %s', callback)
 
-    def remove_connection_callback(self, callback):
+    def remove_connection_callback(
+            self, callback: Callable[[bool], None]) -> None:
         """Remove a registered connection callback."""
         if callback in self._connection_callbacks:
             self._connection_callbacks.remove(callback)
 
-    def _set_connected(self, connected):
+    def _set_connected(self, connected: bool) -> None:
         """Record the connection state and notify callbacks on a change."""
         if connected == self._connected:
             return
@@ -291,19 +303,21 @@ class EmbyServer(object):
         for callback in self._connection_callbacks:
             self._event_loop.call_soon(callback, connected)
 
-    def add_update_callback(self, callback, device):
+    def add_update_callback(
+            self, callback: Callable[[str], None], device: str) -> None:
         """Register as callback for when a matching device changes."""
-        self._update_callbacks.append([callback, device])
+        self._update_callbacks.append((callback, device))
         _LOGGER.debug('Added update callback to %s on %s', callback, device)
 
-    def remove_update_callback(self, callback, device):
+    def remove_update_callback(
+            self, callback: Callable[[str], None], device: str) -> None:
         """ Remove a registered update callback. """
-        if [callback, device] in self._update_callbacks:
-            self._update_callbacks.remove([callback, device])
+        if (callback, device) in self._update_callbacks:
+            self._update_callbacks.remove((callback, device))
             _LOGGER.debug('Removed update callback %s for %s',
                           callback, device)
 
-    def _do_update_callback(self, msg):
+    def _do_update_callback(self, msg: str) -> None:
         """Call registered callback functions."""
         for callback, device in self._update_callbacks:
             if device == msg:
@@ -311,7 +325,7 @@ class EmbyServer(object):
                               callback, device, msg)
                 self._event_loop.call_soon(callback, msg)
 
-    def start(self):
+    def start(self) -> None:
         """Public method for initiating connectivity with the emby server."""
         self._shutdown = False
         self._use_running_loop()
@@ -324,7 +338,7 @@ class EmbyServer(object):
             self._event_loop.close()
             _LOGGER.info("Connection shut down.")
 
-    async def stop(self):
+    async def stop(self) -> None:
         """Async method for stopping connectivity with the emby server."""
         self._shutdown = True
 
@@ -353,7 +367,7 @@ class EmbyServer(object):
             _LOGGER.info("Shutting down Emby server loop...")
             self._event_loop.call_soon_threadsafe(self._event_loop.stop)
 
-    def construct_url(self, style):
+    def construct_url(self, style: str) -> str | None:
         """ Return http/https or ws/wss url. """
         if style is API_URL:
             scheme = 'https' if self._ssl else 'http'
@@ -363,7 +377,7 @@ class EmbyServer(object):
             return None
         return '{}://{}:{}'.format(scheme, _url_host(self._host), self._port)
 
-    async def _register_loop(self):
+    async def _register_loop(self) -> None:
         """Register with the server, retrying until it succeeds.
 
         The server may be unreachable when we start (powered off, still
@@ -388,7 +402,7 @@ class EmbyServer(object):
                               'retrying in %ss.', fail_count, delay)
             await asyncio.sleep(delay)
 
-    async def register(self, log_errors=True):
+    async def register(self, log_errors: bool = True) -> bool:
         """Register library device id and get initial device list.
 
         Returns True on success, False if the server could not be reached.
@@ -422,7 +436,8 @@ class EmbyServer(object):
                 self.socket_connection())
             return True
 
-    async def api_post(self, url, params):
+    async def api_post(
+            self, url: str, params: dict[str, Any]) -> str | None:
         """Make api post request.
 
         Returns the response text, or None on any failure (logged). Use
@@ -435,7 +450,8 @@ class EmbyServer(object):
             _LOGGER.error('Error posting Emby data: %s', err)
             return None
 
-    async def _post(self, url, params=None):
+    async def _post(
+            self, url: str, params: dict[str, Any] | None = None) -> str:
         """POST to url and return the response text.
 
         Raises EmbyAuthError if the API key is rejected, EmbyConnectionError
@@ -485,7 +501,8 @@ class EmbyServer(object):
                 'Emby server error ({})'.format(message))
         raise EmbyError('Emby server refused the request ({})'.format(message))
 
-    async def api_request(self, url, params, log_errors=True):
+    async def api_request(self, url: str, params: dict[str, Any],
+                          log_errors: bool = True) -> Any:
         """Make api fetch request.
 
         Returns the decoded JSON, or None on any failure. Failures are
@@ -500,7 +517,8 @@ class EmbyServer(object):
             log('Error fetching Emby data: %s', err)
             return None
 
-    async def _get_json(self, url, params=None):
+    async def _get_json(
+            self, url: str, params: dict[str, Any] | None = None) -> Any:
         """GET url and return the decoded JSON body.
 
         Raises EmbyAuthError if the API key is rejected, EmbyConnectionError
@@ -551,7 +569,7 @@ class EmbyServer(object):
             raise EmbyError('Emby server reported an error: {}'.format(error))
         return data
 
-    async def get_server_info(self):
+    async def get_server_info(self) -> dict[str, Any]:
         """Return the server's /System/Info as a dict.
 
         The dict includes 'Id' (stable server ID, suitable as a unique
@@ -570,7 +588,7 @@ class EmbyServer(object):
                 'server?'.format(url))
         return info
 
-    async def socket_connection(self):
+    async def socket_connection(self) -> None:
         """ Open websocket connection. """
         if not self._registered:
             _LOGGER.error('Client not registered, cannot start socket.')
@@ -583,14 +601,14 @@ class EmbyServer(object):
         while True:
             _LOGGER.debug('Attempting Socket Connection.')
             try:
-                self.wsck = await _wait_with_timeout(
+                wsck = self.wsck = await _wait_with_timeout(
                     self._get_session().ws_connect(
                         url, heartbeat=300, headers=self._headers, ssl=False),
                     DEFAULT_TIMEOUT)
 
                 # Enable sever session updates:
                 try:
-                    msg = await self.wsck.send_str(
+                    await wsck.send_str(
                         '{"MessageType":"SessionsStart", "Data": "0,1500"}')
                 except Exception as err:
                     # Catch all for now
@@ -609,7 +627,7 @@ class EmbyServer(object):
                 self._set_connected(True)
 
                 while True:
-                    msg = await self.wsck.receive()
+                    msg = await wsck.receive()
                     if msg.type == aiohttp.WSMsgType.text:
                         # A single bad message must never take down the
                         # connection; log it and keep listening.
@@ -643,7 +661,7 @@ class EmbyServer(object):
                 else:
                     break
 
-    async def _refresh_sessions(self):
+    async def _refresh_sessions(self) -> None:
         """Reload all sessions over HTTP and update the device list.
 
         A failure is logged and ignored: the websocket stays up and the
@@ -662,11 +680,11 @@ class EmbyServer(object):
             _LOGGER.exception('Error processing reloaded Emby sessions')
 
     @staticmethod
-    def _reconnect_delay(fail_count):
+    def _reconnect_delay(fail_count: int) -> int:
         """Seconds to wait before reconnect attempt number fail_count."""
         return min(5 + 5 * fail_count, RECONNECT_MAX_DELAY)
 
-    def process_msg(self, msg):
+    def process_msg(self, msg: str) -> None:
         """Process messages from the event stream."""
         jmsg = json.loads(msg)
         msgtype = jmsg.get('MessageType', 'unknown')
@@ -686,7 +704,7 @@ class EmbyServer(object):
         - SessionEnded
         """
 
-    def _is_pyemby_session(self, session):
+    def _is_pyemby_session(self, session: Session) -> bool:
         """Return True if a session belongs to pyEmby rather than a player.
 
         Matches this instance's own session and any session whose client
@@ -705,15 +723,15 @@ class EmbyServer(object):
         client = session.get('Client') or ''
         return client.lower().startswith(PYEMBY_CLIENT.lower())
 
-    def update_device_list(self, sessions):
+    def update_device_list(self, sessions: Any) -> None:
         """ Update device list. """
         if not isinstance(sessions, list):
             _LOGGER.error('Error updating Emby devices, unexpected session '
                           'data: %.200r', sessions)
             return
 
-        new_devices = []
-        active_devices = []
+        new_devices: list[EmbyDevice] = []
+        active_devices: list[str] = []
         dev_update = False
         for device in sessions:
             try:
@@ -773,7 +791,7 @@ class EmbyServer(object):
         if new_devices:
             self._do_new_devices_callback(0)
 
-    def update_check(self, existing, new):
+    def update_check(self, existing: EmbyDevice, new: Session) -> bool:
         """ Check device state to see if we need to fire the callback.
 
         True if either state is 'Playing'
@@ -813,19 +831,21 @@ class EmbyServer(object):
         else:
             return False
 
-    def get_latest_items(self, user_id, limit=3, is_played='false',
-                         include_item_types='episode'):
+    def get_latest_items(
+            self, user_id: str, limit: int = 3, is_played: str = 'false',
+            include_item_types: str = 'episode') -> asyncio.Task[Any] | None:
         """ Get latest items by scheduling the worker method. """
         if not self._registered:
             _LOGGER.debug('Client not registered, cannot get items.')
-            return
+            return None
 
         self._use_running_loop()
         return self._event_loop.create_task(self.async_get_latest_items(
             user_id, limit, is_played, include_item_types))
 
-    async def async_get_latest_items(self, user_id, limit=3, is_played='false',
-                               include_item_types='episode'):
+    async def async_get_latest_items(
+            self, user_id: str, limit: int = 3, is_played: str = 'false',
+            include_item_types: str = 'episode') -> Any:
         """ Return XX most recent movie or episode additions to library"""
         if not self._registered:
             _LOGGER.debug('Client not registered, cannot get items.')

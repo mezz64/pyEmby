@@ -158,6 +158,13 @@ python -m venv .venv
 
 The tests run offline against sample session data. They run on every pull request across all supported Python versions.
 
+pyEmby ships type hints (`py.typed`) and is checked with mypy in strict mode, also on every pull request:
+
+```
+.venv/bin/pip install mypy
+.venv/bin/mypy
+```
+
 ## Testing against a real server
 
 Put your server details in a `.env` file at the repo root. The file is gitignored, so it won't be committed:

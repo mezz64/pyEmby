@@ -26,6 +26,8 @@ VERSION = re.search(
 setup(
     name='pyEmby',
     packages=['pyemby'],
+    package_data={'pyemby': ['py.typed']},
+    zip_safe=False,
     version=VERSION,
     description='Python asyncio interface for the Emby Media Server API - live session tracking over websockets and playback control.',
     long_description=long_description,
@@ -48,6 +50,7 @@ setup(
         'Programming Language :: Python :: 3.13',
         'Topic :: Home Automation',
         'Topic :: Multimedia :: Video',
+        'Typing :: Typed',
     ],
     python_requires='>=3.10',
     install_requires=[

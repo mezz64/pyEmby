@@ -7,38 +7,91 @@ Licensed under the MIT license.
 
 """
 
+from __future__ import annotations
+
+from collections.abc import Coroutine
 import logging
-import asyncio
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from pyemby.constants import (
     STATE_PAUSED, STATE_PLAYING, STATE_IDLE, STATE_OFF, API_URL)
 
+if TYPE_CHECKING:
+    from pyemby.server import EmbyServer
+
 _LOGGER = logging.getLogger(__name__)
+
+
+class PlayState(TypedDict, total=False):
+    """The PlayState of an Emby session, as far as pyEmby reads it."""
+
+    PositionTicks: int
+    IsPaused: bool
+
+
+class NowPlayingItem(TypedDict, total=False):
+    """The NowPlayingItem of an Emby session, as far as pyEmby reads it."""
+
+    Id: str
+    Name: str
+    Type: str
+    SeriesName: str
+    ParentIndexNumber: int
+    IndexNumber: int
+    Album: str
+    Artists: list[str] | str
+    AlbumArtist: str
+    RunTimeTicks: int
+    IsThemeMedia: bool
+    ThumbItemId: str
+    PrimaryImageItemId: str
+    ImageTags: dict[str, str]
+
+
+class Session(TypedDict, total=False):
+    """An Emby session from /Sessions, as far as pyEmby reads it.
+
+    Emby sends more fields than these; they are kept in the dict but not
+    typed here. Keys are missing when Emby has no value for them.
+    """
+
+    Id: str
+    DeviceId: str
+    DeviceName: str
+    Client: str
+    UserName: str
+    ApplicationVersion: str
+    SupportsRemoteControl: bool
+    NowPlayingItem: NowPlayingItem
+    PlayState: PlayState
 
 
 class EmbyDevice(object):
     """ Represents properties of an Emby Device. """
-    def __init__(self, session, server):
+
+    session: Session
+
+    def __init__(self, session: Session, server: EmbyServer) -> None:
         """Initialize Emby device object."""
         self.server = server
         self.is_active = True
         self.update_data(session)
 
-    def update_data(self, session):
+    def update_data(self, session: Session) -> None:
         """ Update session object. """
         self.session = session
 
-    def set_active(self, active):
+    def set_active(self, active: bool) -> None:
         """ Mark device as on/off. """
         self.is_active = active
 
     @property
-    def session_raw(self):
+    def session_raw(self) -> Session:
         """ Return raw session data. """
         return self.session
 
     @property
-    def session_id(self):
+    def session_id(self) -> str | None:
         """ Return current session Id. """
         try:
             return self.session['Id']
@@ -46,7 +99,7 @@ class EmbyDevice(object):
             return None
 
     @property
-    def unique_id(self):
+    def unique_id(self) -> str | None:
         """ Return device id."""
         try:
             return self.session['DeviceId']
@@ -54,7 +107,7 @@ class EmbyDevice(object):
             return None
 
     @property
-    def name(self):
+    def name(self) -> str | None:
         """ Return device name."""
         try:
             return self.session['DeviceName']
@@ -62,7 +115,7 @@ class EmbyDevice(object):
             return None
 
     @property
-    def client(self):
+    def client(self) -> str | None:
         """ Return client name. """
         try:
             return self.session['Client']
@@ -70,7 +123,7 @@ class EmbyDevice(object):
             return None
 
     @property
-    def username(self):
+    def username(self) -> str | None:
         """ Return device name."""
         try:
             return self.session['UserName']
@@ -78,7 +131,7 @@ class EmbyDevice(object):
             return None
 
     @property
-    def app_version(self):
+    def app_version(self) -> str | None:
         """Return the client app's version, e.g. '2.0.97'.
 
         Emby reports this for every session; it changes when the app on
@@ -87,7 +140,7 @@ class EmbyDevice(object):
         return self.session.get('ApplicationVersion')
 
     @property
-    def media_title(self):
+    def media_title(self) -> str | None:
         """ Return title currently playing."""
         try:
             return self.session['NowPlayingItem']['Name']
@@ -95,7 +148,7 @@ class EmbyDevice(object):
             return None
 
     @property
-    def media_season(self):
+    def media_season(self) -> int | None:
         """Season of curent playing media (TV Show only)."""
         try:
             return self.session['NowPlayingItem']['ParentIndexNumber']
@@ -103,7 +156,7 @@ class EmbyDevice(object):
             return None
 
     @property
-    def media_series_title(self):
+    def media_series_title(self) -> str | None:
         """The title of the series of current playing media (TV Show only)."""
         try:
             return self.session['NowPlayingItem']['SeriesName']
@@ -111,7 +164,7 @@ class EmbyDevice(object):
             return None
 
     @property
-    def media_episode(self):
+    def media_episode(self) -> int | None:
         """Episode of current playing media (TV Show only)."""
         try:
             return self.session['NowPlayingItem']['IndexNumber']
@@ -119,7 +172,7 @@ class EmbyDevice(object):
             return None
 
     @property
-    def media_album_name(self):
+    def media_album_name(self) -> str | None:
         """Album name of current playing media (Music track only)."""
         try:
             return self.session['NowPlayingItem']['Album']
@@ -127,7 +180,7 @@ class EmbyDevice(object):
             return None
 
     @property
-    def media_artist(self):
+    def media_artist(self) -> str | None:
         """Artist(s) of current playing media (Music track only).
 
         Multiple artists are joined into one comma separated string.
@@ -141,7 +194,7 @@ class EmbyDevice(object):
         return ', '.join(artist for artist in artists if artist) or None
 
     @property
-    def media_album_artist(self):
+    def media_album_artist(self) -> str | None:
         """Album artist of current playing media (Music track only)."""
         try:
             return self.session['NowPlayingItem']['AlbumArtist']
@@ -149,7 +202,7 @@ class EmbyDevice(object):
             return None
 
     @property
-    def media_id(self):
+    def media_id(self) -> str | None:
         """ Return title currently playing."""
         try:
             return self.session['NowPlayingItem']['Id']
@@ -157,7 +210,7 @@ class EmbyDevice(object):
             return None
 
     @property
-    def media_type(self):
+    def media_type(self) -> str | None:
         """ Return type currently playing."""
         try:
             return self.session['NowPlayingItem']['Type']
@@ -165,7 +218,7 @@ class EmbyDevice(object):
             return None
 
     @property
-    def media_image_url_deprecated(self):
+    def media_image_url_deprecated(self) -> str | None:
         """Image url of current playing media."""
         if self.is_nowplaying:
             base = self.server.construct_url(API_URL)
@@ -186,7 +239,7 @@ class EmbyDevice(object):
             return None
 
     @property
-    def media_image_url(self):
+    def media_image_url(self) -> str | None:
         """Image url of current playing media."""
         if self.is_nowplaying:
             base = self.server.construct_url(API_URL)
@@ -207,7 +260,7 @@ class EmbyDevice(object):
             return None
 
     @property
-    def media_position(self):
+    def media_position(self) -> float | None:
         """ Return position currently playing."""
         try:
             return int(self.session['PlayState']['PositionTicks']) / 10000000
@@ -215,7 +268,7 @@ class EmbyDevice(object):
             return None
 
     @property
-    def media_runtime(self):
+    def media_runtime(self) -> float | None:
         """ Return total runtime length."""
         try:
             return int(
@@ -224,15 +277,16 @@ class EmbyDevice(object):
             return None
 
     @property
-    def media_percent_played(self):
+    def media_percent_played(self) -> float | None:
         """ Return media percent played. """
-        try:
-            return (self.media_position / self.media_runtime) * 100
-        except TypeError:
+        position = self.media_position
+        runtime = self.media_runtime
+        if position is None or runtime is None:
             return None
+        return (position / runtime) * 100
 
     @property
-    def state(self):
+    def state(self) -> str:
         """ Return current playstate of the device. """
         if self.is_active:
             if 'NowPlayingItem' in self.session:
@@ -246,7 +300,7 @@ class EmbyDevice(object):
             return STATE_OFF
 
     @property
-    def is_nowplaying(self):
+    def is_nowplaying(self) -> bool:
         """ Return true if an item is currently active. """
         if self.state == 'Idle' or self.state == 'Off':
             return False
@@ -254,11 +308,11 @@ class EmbyDevice(object):
             return True
 
     @property
-    def supports_remote_control(self):
+    def supports_remote_control(self) -> bool:
         """ Return remote control status. """
         return self.session.get('SupportsRemoteControl', False)
 
-    async def set_playstate(self, state, pos=0):
+    async def set_playstate(self, state: str, pos: float = 0) -> None:
         """Send a playstate command to this device.
 
         Raises EmbyAuthError if the API key is rejected, EmbyConnectionError
@@ -267,7 +321,7 @@ class EmbyDevice(object):
         """
         url = '{}/Sessions/{}/Playing/{}'.format(
             self.server.construct_url(API_URL), self.session_id, state)
-        params = {}
+        params: dict[str, int | str] = {}
 
         if state == 'seek':
             params['SeekPositionTicks'] = int(pos * 10000000)
@@ -277,26 +331,26 @@ class EmbyDevice(object):
 
         await self.server._post(url, params)
 
-    def media_play(self):
+    def media_play(self) -> Coroutine[Any, Any, None]:
         """ Send play command to device. """
         return self.set_playstate('unpause')
 
-    def media_pause(self):
+    def media_pause(self) -> Coroutine[Any, Any, None]:
         """ Send pause command to device. """
         return self.set_playstate('pause')
 
-    def media_stop(self):
+    def media_stop(self) -> Coroutine[Any, Any, None]:
         """ Send stop command to device. """
         return self.set_playstate('stop')
 
-    def media_next(self):
+    def media_next(self) -> Coroutine[Any, Any, None]:
         """ Send next track command to device. """
         return self.set_playstate('nexttrack')
 
-    def media_previous(self):
+    def media_previous(self) -> Coroutine[Any, Any, None]:
         """ Send previous track command to device. """
         return self.set_playstate('previoustrack')
 
-    def media_seek(self, position):
+    def media_seek(self, position: float) -> Coroutine[Any, Any, None]:
         """ Send seek command to device. """
         return self.set_playstate('seek', position)

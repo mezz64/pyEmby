@@ -43,6 +43,9 @@ def make_server():
     server._stale_devices_callbacks = []
     server._update_callbacks = []
     server._connection_callbacks = []
+    server._event_callbacks = []
+    server._server_going_down = None
+    server._restart_announced_at = None
     server._connected = False
     return server
 

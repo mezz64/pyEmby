@@ -13,6 +13,11 @@ DEFAULT_TIMEOUT = 10
 # Websocket reconnect backoff: 10s, 15s, 20s, ... capped at this value.
 RECONNECT_MAX_DELAY = 60
 
+# After the server announces a restart, reconnect every this many seconds
+# (instead of backing off) for up to RESTART_FAST_RETRY_WINDOW seconds.
+RESTART_RECONNECT_DELAY = 5
+RESTART_FAST_RETRY_WINDOW = 300
+
 DEFAULT_HEADERS = {
     'Content-Type': "application/json",
     'Accept': "application/json",

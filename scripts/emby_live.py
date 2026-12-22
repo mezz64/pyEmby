@@ -276,7 +276,8 @@ async def run(args):
         elif args.command == 'control':
             await wait_registered(emby, args.timeout)
             device = find_device(emby, args.device)
-            print('Before: {}  {}'.format(device.name, describe(device)))
+            print('Before: {}  {}\n        {}'.format(
+                device.name, describe(device), describe_details(device)))
             if args.action not in ('play', 'pause', 'playpause', 'stop',
                                    'next', 'previous', 'seek', 'play-item') \
                     and device.supported_commands \
@@ -289,7 +290,8 @@ async def run(args):
             except EmbyError as err:
                 raise SystemExit('Command failed: {}'.format(err))
             await asyncio.sleep(2)  # let the websocket report the change
-            print('After:  {}  {}'.format(device.name, describe(device)))
+            print('After:  {}  {}\n        {}'.format(
+                device.name, describe(device), describe_details(device)))
     finally:
         await emby.stop()
 

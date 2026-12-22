@@ -9,12 +9,13 @@ Licensed under the MIT license.
 
 from __future__ import annotations
 
-from collections.abc import Coroutine
+from collections.abc import Coroutine, Mapping, Sequence
 import logging
 from typing import TYPE_CHECKING, Any, TypedDict
 
 from pyemby.constants import (
-    STATE_PAUSED, STATE_PLAYING, STATE_IDLE, STATE_OFF, API_URL)
+    STATE_PAUSED, STATE_PLAYING, STATE_IDLE, STATE_OFF, API_URL,
+    PLAY_COMMANDS, PLAY_NOW, REPEAT_MODES)
 
 if TYPE_CHECKING:
     from pyemby.server import EmbyServer
@@ -462,3 +463,132 @@ class EmbyDevice(object):
     def media_seek(self, position: float) -> Coroutine[Any, Any, None]:
         """ Send seek command to device. """
         return self.set_playstate('seek', position)
+
+    def media_play_pause(self) -> Coroutine[Any, Any, None]:
+        """Toggle between playing and paused."""
+        return self.set_playstate('PlayPause')
+
+    def supports_command(self, command: str) -> bool:
+        """Return True if the client lists command in supported_commands.
+
+        Use it to decide which controls to offer for a device: the
+        general command helpers below send a command whether or not the
+        client lists it. The match ignores case.
+        """
+        command = command.lower()
+        return any(name.lower() == command
+                   for name in self.supported_commands)
+
+    async def send_command(
+            self, command: str,
+            arguments: Mapping[str, Any] | None = None) -> None:
+        """Send a general command, such as 'GoHome' or 'SetVolume'.
+
+        Argument values are sent as strings, which is what Emby expects:
+        True and False become 'true' and 'false'. Raises like
+        set_playstate().
+        """
+        url = '{}/Sessions/{}/Command'.format(
+            self.server.construct_url(API_URL), self.session_id)
+        body: dict[str, Any] = {'Name': command}
+        if arguments:
+            body['Arguments'] = {
+                key: _argument_string(value)
+                for key, value in arguments.items()}
+        _LOGGER.debug('General command %s: %s', command, body)
+        await self.server._post(url, json_body=body)
+
+    def set_volume(self, level: int) -> Coroutine[Any, Any, None]:
+        """Set the volume, 0 to 100. Raises ValueError outside that range."""
+        if isinstance(level, bool) or not 0 <= level <= 100:
+            raise ValueError(
+                'volume must be from 0 to 100, got {!r}'.format(level))
+        return self.send_command('SetVolume', {'Volume': round(level)})
+
+    def volume_up(self) -> Coroutine[Any, Any, None]:
+        """Turn the volume up one step."""
+        return self.send_command('VolumeUp')
+
+    def volume_down(self) -> Coroutine[Any, Any, None]:
+        """Turn the volume down one step."""
+        return self.send_command('VolumeDown')
+
+    def set_mute(self, muted: bool) -> Coroutine[Any, Any, None]:
+        """Mute (True) or unmute (False)."""
+        return self.send_command('Mute' if muted else 'Unmute')
+
+    def toggle_mute(self) -> Coroutine[Any, Any, None]:
+        """Toggle mute."""
+        return self.send_command('ToggleMute')
+
+    def set_repeat_mode(self, mode: str) -> Coroutine[Any, Any, None]:
+        """Set repeat to 'RepeatNone', 'RepeatAll' or 'RepeatOne'.
+
+        Raises ValueError for any other value.
+        """
+        if mode not in REPEAT_MODES:
+            raise ValueError('repeat mode must be one of {}, got {!r}'.format(
+                ', '.join(REPEAT_MODES), mode))
+        return self.send_command('SetRepeatMode', {'RepeatMode': mode})
+
+    def set_shuffle(self, shuffle: bool) -> Coroutine[Any, Any, None]:
+        """Turn shuffle on (True) or off (False)."""
+        return self.send_command('SetShuffle', {'Shuffle': bool(shuffle)})
+
+    def set_audio_stream_index(self, index: int) -> Coroutine[Any, Any, None]:
+        """Switch to the audio stream with this index."""
+        return self.send_command('SetAudioStreamIndex', {'Index': index})
+
+    def set_subtitle_stream_index(
+            self, index: int) -> Coroutine[Any, Any, None]:
+        """Show the subtitle stream with this index; -1 turns subtitles off."""
+        return self.send_command('SetSubtitleStreamIndex', {'Index': index})
+
+    async def send_message(self, text: str, header: str | None = None,
+                           timeout: float | None = None) -> None:
+        """Show a message on the device's screen.
+
+        timeout is in seconds. Without one, the message stays until the
+        user dismisses it. Raises like set_playstate().
+        """
+        url = '{}/Sessions/{}/Message'.format(
+            self.server.construct_url(API_URL), self.session_id)
+        body: dict[str, Any] = {'Text': text}
+        if header is not None:
+            body['Header'] = header
+        if timeout is not None:
+            body['TimeoutMs'] = int(timeout * 1000)
+        await self.server._post(url, json_body=body)
+
+    async def play_items(self, item_ids: Sequence[str],
+                         command: str = PLAY_NOW,
+                         start_position: float | None = None) -> None:
+        """Play library items on the device.
+
+        item_ids are Emby item IDs, played in order. command is one of
+        'PlayNow' (default), 'PlayNext', 'PlayLast', 'PlayShuffle' or
+        'PlayInstantMix'. start_position is in seconds and applies to the
+        first item. Raises ValueError for an unknown command or no items,
+        otherwise raises like set_playstate().
+        """
+        if isinstance(item_ids, str):
+            item_ids = [item_ids]
+        if not item_ids:
+            raise ValueError('item_ids is empty')
+        if command not in PLAY_COMMANDS:
+            raise ValueError('play command must be one of {}, got {!r}'.format(
+                ', '.join(PLAY_COMMANDS), command))
+        url = '{}/Sessions/{}/Playing'.format(
+            self.server.construct_url(API_URL), self.session_id)
+        params: dict[str, Any] = {'ItemIds': ','.join(item_ids),
+                                  'PlayCommand': command}
+        if start_position is not None:
+            params['StartPositionTicks'] = int(start_position * 10000000)
+        await self.server._post(url, params)
+
+
+def _argument_string(value: Any) -> str:
+    """Convert a general command argument to the string Emby expects."""
+    if isinstance(value, bool):
+        return 'true' if value else 'false'
+    return str(value)

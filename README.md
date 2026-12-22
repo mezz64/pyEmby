@@ -97,11 +97,11 @@ await device.media_seek(90)   # seconds
 
 ### Errors
 
-`get_server_info()` and the `EmbyDevice` playback commands raise these exceptions, all importable from `pyemby`:
+`get_server_info()` and the `EmbyDevice` command functions raise these exceptions, all importable from `pyemby`:
 
 * `EmbyAuthError`: the server rejected the API key (HTTP 401 or 403).
-* `EmbyConnectionError`: the server couldn't be reached, timed out, returned another HTTP error, or didn't answer like an Emby server. For playback commands, only server errors (HTTP 5xx) count here.
-* `EmbyError`: the base class of both. A playback command the server refuses raises `EmbyError` itself, with the server's reason, e.g. `HTTP 404: Session ... not found.` when the app on the device has closed.
+* `EmbyConnectionError`: the server couldn't be reached, timed out, returned another HTTP error, or didn't answer like an Emby server. For device commands, only server errors (HTTP 5xx) count here.
+* `EmbyError`: the base class of both. A device command the server refuses raises `EmbyError` itself, with the server's reason, e.g. `HTTP 404: Session ... not found.` when the app on the device has closed.
 
 ```python
 from pyemby import EmbyAuthError, EmbyConnectionError, EmbyServer
@@ -133,9 +133,23 @@ The background connection started by `start()` never raises. It logs failures an
 * `session_raw`: the raw session dictionary from the server
 
 ### Functions (coroutines)
-* `media_play()`, `media_pause()`, `media_stop()`, `media_next()`, `media_previous()`
+Playback:
+* `media_play()`, `media_pause()`, `media_play_pause()`, `media_stop()`, `media_next()`, `media_previous()`
 * `media_seek(position)`: seek to `position` seconds
 * `set_playstate(state, pos=0)`: send any Emby playstate command
+* `play_items(item_ids, command='PlayNow', start_position=None)`: play library items by Emby item ID. `command` is `PlayNow`, `PlayNext`, `PlayLast`, `PlayShuffle` or `PlayInstantMix` (constants in `pyemby.constants`); `start_position` is in seconds.
+
+Player settings and messages:
+* `set_volume(level)` (0 to 100), `volume_up()`, `volume_down()`
+* `set_mute(muted)`, `toggle_mute()`
+* `set_repeat_mode(mode)` (`RepeatNone`, `RepeatAll`, `RepeatOne`), `set_shuffle(shuffle)`
+* `set_audio_stream_index(index)`, `set_subtitle_stream_index(index)` (`-1` turns subtitles off)
+* `send_message(text, header=None, timeout=None)`: show a message on screen; `timeout` is in seconds, and without one the message stays until dismissed
+* `send_command(command, arguments=None)`: send any Emby general command, e.g. `send_command('GoHome')`. Argument values are sent as strings.
+
+Clients differ in which of these they accept, and a client may ignore a command it doesn't support. Check `supports_command(name)` before offering a control, e.g. `device.supports_command('SetVolume')`. Its names are those in `supported_commands`: `SetVolume`, `VolumeUp`, `VolumeDown`, `Mute`, `Unmute`, `ToggleMute`, `SetRepeatMode`, `SetShuffle`, `SetAudioStreamIndex`, `SetSubtitleStreamIndex`, `DisplayMessage` (for `send_message`). The playback functions are not listed there; they work whenever `supports_remote_control` is `True`.
+
+All of these raise the exceptions described under *Errors* when the server refuses the command or can't be reached, and `ValueError` for an out-of-range value.
 
 ## Describing devices
 
@@ -190,6 +204,8 @@ Load it into your shell with `set -a; source .env; set +a`, then:
 # Send a command. The device can be any unique part of its name or key.
 .venv/bin/python scripts/emby_live.py control "living room" pause
 .venv/bin/python scripts/emby_live.py control "living room" seek 600
+.venv/bin/python scripts/emby_live.py control "living room" mute
+.venv/bin/python scripts/emby_live.py control "living room" message "Hello from pyEmby"
 
 # Save raw session JSON, e.g. to build test cases from real data
 .venv/bin/python scripts/emby_live.py capture captures/sessions.json

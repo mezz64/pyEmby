@@ -155,6 +155,25 @@ class TestLiveServer(unittest.IsolatedAsyncioTestCase):
             await EmbyDevice({'Id': 'pyemby-test-no-such-session'},
                              bad).media_pause()
 
+    async def test_helpers_to_ended_session_raise(self):
+        """General commands, messages and play requests reach Emby's
+        session lookup (HTTP 404), so the endpoints exist and the server
+        routes them. Uses a made-up session ID: nothing reaches a player.
+        """
+        gone = EmbyDevice({'Id': 'pyemby-test-no-such-session'}, self.emby)
+        for name, call in (
+                ('set_volume', gone.set_volume(20)),
+                ('set_shuffle', gone.set_shuffle(True)),
+                ('media_play_pause', gone.media_play_pause()),
+                ('send_message', gone.send_message('test', timeout=1)),
+                ('play_items', gone.play_items(['1']))):
+            with self.subTest(name):
+                with self.assertRaises(EmbyError) as ctx:
+                    await call
+                self.assertNotIsInstance(
+                    ctx.exception, (EmbyAuthError, EmbyConnectionError))
+                self.assertIn('404', str(ctx.exception))
+
     async def test_server_info(self):
         info = await self.emby.get_server_info()
         self.assertTrue(info['Id'])

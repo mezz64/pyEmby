@@ -1,22 +1,22 @@
-"""Server messages other than session updates (no network access).
+"""Server messages other than session updates, and fast reconnects.
 
-Emby announces a restart or shutdown with ServerRestarting or
-ServerShuttingDown before it drops connections. pyEmby then reports
-disconnected at once, closes its websocket itself, and (after a restart
-announcement) retries quickly instead of backing off. Every message other
-than Sessions also goes to event callbacks.
+Emby 4.11 sends no notice before it restarts: a live restart dropped
+pyEmby's API-key connection without any message first. So instead of
+reacting to ServerRestarting, pyEmby retries every few seconds for the
+first minute after any working connection drops, then backs off.
 
-Note: with an API key, Emby 4.11 doesn't send user-specific messages such
-as LibraryChanged or UserDataChanged (checked against a live server), so
-those are only forwarded when the server sends them.
+Every message other than Sessions goes to event callbacks. With an API
+key, Emby doesn't send user-specific messages such as LibraryChanged or
+UserDataChanged either (checked against a live server), so those are only
+forwarded if a server sends them.
 """
 
+import asyncio
 import json
 from unittest import mock
 
 from pyemby import EmbyServer
-from pyemby.constants import (
-    RESTART_FAST_RETRY_WINDOW, RESTART_RECONNECT_DELAY)
+from pyemby.constants import FAST_RECONNECT_DELAY, FAST_RECONNECT_WINDOW
 
 from test.test_device import IDLE_SESSION
 from test.test_reliability import (
@@ -84,41 +84,17 @@ class TestEventCallbacks(EventTestCase):
         self.assertEqual(removed, [])
 
 
-class TestServerGoingDown(EventTestCase):
+class TestAnnouncementsAreOnlyForwarded(EventTestCase):
 
-    async def test_restart_disconnects_and_reconnects(self):
-        first = RecordingWebSocket()
-        second = ScriptedWebSocket()
-        server = await self.start_connected(first, second)
-        with self.assertLogs('pyemby.server', 'INFO') as logs:
-            first.feed(message('ServerRestarting'))
-            await self.wait_for(lambda: self.connection == [True, False, True])
-        self.assertTrue(first.closed)
-        self.assertEqual(self.session.ws_calls, 2)
+    async def test_restart_message_does_not_change_connection(self):
+        websocket = RecordingWebSocket()
+        server = await self.start_connected(websocket)
+        websocket.feed(message('ServerRestarting'))
+        await self.wait_for(lambda: self.events)
         self.assertEqual(self.events, [('ServerRestarting', '')])
-        self.assertTrue(any('is restarting' in line for line in logs.output))
-        self.assertIsNotNone(server._restart_announced_at)
-
-    async def test_shutdown_disconnects_without_fast_retry(self):
-        first = RecordingWebSocket()
-        server = await self.start_connected(first)
-        first.feed(message('ServerShuttingDown'))
-        await self.wait_for(lambda: first.closed)
-        self.assertEqual(self.connection[:2], [True, False])
-        self.assertEqual(self.events, [('ServerShuttingDown', '')])
-        self.assertIsNone(server._restart_announced_at)
-
-    async def test_disconnect_is_reported_before_the_socket_closes(self):
-        """Devices go unavailable as soon as the announcement arrives."""
-        first = RecordingWebSocket()
-        server = await self.start_connected(first)
-        closed_when_reported = []
-        server.add_connection_callback(
-            lambda connected: closed_when_reported.append(first.closed))
-        server.process_msg(message('ServerRestarting'))
-        self.assertFalse(server.connected)
-        await self.wait_for(lambda: closed_when_reported)
-        self.assertEqual(closed_when_reported[0], False)
+        self.assertTrue(server.connected)
+        self.assertFalse(websocket.closed)
+        self.assertEqual(self.session.ws_calls, 1)
 
 
 class TestReconnectDelay(ReliabilityTestCase):
@@ -129,36 +105,87 @@ class TestReconnectDelay(ReliabilityTestCase):
         self.addAsyncCleanup(server.stop)
         return server
 
-    async def test_normal_backoff_without_announcement(self):
+    async def test_fast_retries_during_first_minute(self):
         server = self.make()
-        self.assertEqual(server._next_reconnect_delay(1), 10)
-        self.assertEqual(server._next_reconnect_delay(3), 20)
+        for down_for in (0, 5, 30, FAST_RECONNECT_WINDOW - 0.1):
+            self.assertEqual(server._next_reconnect_delay(down_for, 0),
+                             FAST_RECONNECT_DELAY)
 
-    async def test_fast_retry_after_restart_announcement(self):
+    async def test_backoff_after_first_minute(self):
         server = self.make()
-        server.process_msg(message('ServerRestarting'))
-        for fail_count in (1, 3, 20):
-            self.assertEqual(server._next_reconnect_delay(fail_count),
-                             RESTART_RECONNECT_DELAY)
-
-    async def test_fast_retry_window_expires(self):
-        server = self.make()
-        server.process_msg(message('ServerRestarting'))
-        later = server._event_loop.time() + RESTART_FAST_RETRY_WINDOW + 1
-        with mock.patch.object(server._event_loop, 'time',
-                               return_value=later):
-            self.assertEqual(server._next_reconnect_delay(3), 20)
-        self.assertIsNone(server._restart_announced_at)
-        self.assertEqual(server._next_reconnect_delay(3), 20)
-
-    async def test_shutdown_keeps_normal_backoff(self):
-        server = self.make()
-        server.process_msg(message('ServerRestarting'))
-        server.process_msg(message('ServerShuttingDown'))
-        self.assertEqual(server._next_reconnect_delay(3), 20)
+        delays = [server._next_reconnect_delay(FAST_RECONNECT_WINDOW + 1, n)
+                  for n in (1, 2, 3, 20)]
+        self.assertEqual(delays, [10, 15, 20, 60])
 
     async def test_shorter_normal_delay_is_kept(self):
         server = self.make()
         server._reconnect_delay = lambda fail_count: 0
-        server.process_msg(message('ServerRestarting'))
-        self.assertEqual(server._next_reconnect_delay(1), 0)
+        self.assertEqual(server._next_reconnect_delay(0, 0), 0)
+
+
+class TestReconnectLoop(EventTestCase):
+
+    async def test_drop_uses_fast_retry_and_resets_after_reconnect(self):
+        """Each drop of a working connection starts a new fast window, and
+        failures inside the window don't count toward the backoff."""
+        first = ScriptedWebSocket()
+        second = ScriptedWebSocket()
+        third = ScriptedWebSocket()
+        server = await self.start_connected(first, second, third)
+        calls = []
+        real = server._next_reconnect_delay
+
+        def spy(down_for, fail_count):
+            calls.append((down_for, fail_count, real(down_for, fail_count)))
+            return 0
+        server._next_reconnect_delay = spy
+        server._reconnect_delay = EmbyServer._reconnect_delay  # real values
+
+        await first.close()
+        await self.wait_for(lambda: self.connection == [True, False, True])
+        await second.close()
+        await self.wait_for(
+            lambda: self.connection == [True, False, True, False, True])
+
+        self.assertEqual(len(calls), 2)
+        for down_for, fail_count, delay in calls:
+            self.assertEqual(down_for, 0)
+            self.assertEqual(fail_count, 0)
+            self.assertEqual(delay, FAST_RECONNECT_DELAY)
+
+    async def test_backoff_counts_only_failures_after_the_window(self):
+        """Retries 30 s apart: two inside the first minute (fast, not
+        counted), then backoff counting from 1."""
+        first = ScriptedWebSocket()
+        server = await self.start_connected(first)
+        loop = server._event_loop
+        real_time = loop.time
+        offset = [0.0]
+        seen = []
+
+        def spy(down_for, fail_count):
+            seen.append((down_for >= FAST_RECONNECT_WINDOW, fail_count))
+            offset[0] += 30  # the next attempt fails 30 s later
+            return 0
+        server._next_reconnect_delay = spy
+
+        refusals = iter(range(3))
+
+        async def refuse_then_connect(*args, **kwargs):
+            if next(refusals, None) is not None:
+                raise OSError('refused')
+            return ScriptedWebSocket()
+        self.session.ws_connect = refuse_then_connect
+
+        # Debug mode would report each 30 s jump as a slow callback.
+        loop.slow_callback_duration = float('inf')
+        # Only ever moves forward, so asyncio's timers stay consistent.
+        with mock.patch.object(loop, 'time',
+                               side_effect=lambda: real_time() + offset[0]):
+            await first.close()
+            # Not wait_for(): its timeout runs on the shifted clock.
+            for _ in range(10000):
+                if len(seen) == 4 and server.connected:
+                    break
+                await asyncio.sleep(0)
+        self.assertEqual(seen, [(False, 0), (False, 0), (True, 1), (True, 2)])

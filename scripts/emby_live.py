@@ -10,8 +10,8 @@ Connection settings come from flags or environment variables:
 
 Commands:
 
-    monitor              watch devices, connection changes and server
-                         events such as restarts (default)
+    monitor              watch devices, connection changes and other
+                         server messages (default)
     info                 register once, list sessions, exit
     control KEY ACTION [VALUE]
                          send a command; ACTION is one of:

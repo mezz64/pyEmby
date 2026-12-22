@@ -12,7 +12,14 @@ Commands:
 
     monitor              watch devices and print every event (default)
     info                 register once, list sessions, exit
-    control KEY ACTION   send play|pause|stop|next|previous|seek SECONDS
+    control KEY ACTION [VALUE]
+                         send a command; ACTION is one of:
+                           play, pause, playpause, stop, next, previous,
+                           seek SECONDS, volume 0-100, volumeup, volumedown,
+                           mute, unmute, togglemute,
+                           repeat RepeatNone|RepeatAll|RepeatOne,
+                           shuffle on|off, audio INDEX, subtitle INDEX (-1 off),
+                           message TEXT, play-item ITEM_ID
     capture FILE         save raw /Sessions JSON (for building test fixtures)
 
 KEY for `control` may be the full device key (<DeviceId>.<Client>) or any
@@ -53,12 +60,12 @@ def parse_args():
     sub = parser.add_subparsers(dest='command')
     sub.add_parser('monitor', help='watch devices and events')
     sub.add_parser('info', help='list current sessions and exit')
-    ctl = sub.add_parser('control', help='send a playback command')
+    ctl = sub.add_parser('control', help='send a command to a device')
     ctl.add_argument('device')
-    ctl.add_argument('action', choices=['play', 'pause', 'stop', 'next',
-                                        'previous', 'seek'])
-    ctl.add_argument('position', nargs='?', type=float,
-                     help='seconds, for seek')
+    ctl.add_argument('action', choices=sorted(
+        CONTROL_ACTIONS_NO_VALUE + CONTROL_ACTIONS_WITH_VALUE))
+    ctl.add_argument('value', nargs='?',
+                     help='the value for actions that take one')
     cap = sub.add_parser('capture', help='save raw session JSON')
     cap.add_argument('file')
 
@@ -68,10 +75,63 @@ def parse_args():
         parser.error('set EMBY_HOST and EMBY_API_KEY (or pass --host/--api-key)')
     if args.port is None:
         args.port = 8920 if args.ssl else 8096
-    if args.command == 'control' and args.action == 'seek' \
-            and args.position is None:
-        parser.error('seek needs a position in seconds')
+    if args.command == 'control' \
+            and args.action in CONTROL_ACTIONS_WITH_VALUE \
+            and args.value is None:
+        parser.error('{} needs a value'.format(args.action))
     return args
+
+
+CONTROL_ACTIONS_NO_VALUE = [
+    'play', 'pause', 'playpause', 'stop', 'next', 'previous', 'volumeup',
+    'volumedown', 'mute', 'unmute', 'togglemute']
+# The Emby general command each non-playback `control` action sends.
+CONTROL_COMMAND_NAMES = {
+    'volume': 'SetVolume', 'volumeup': 'VolumeUp', 'volumedown': 'VolumeDown',
+    'mute': 'Mute', 'unmute': 'Unmute', 'togglemute': 'ToggleMute',
+    'repeat': 'SetRepeatMode', 'shuffle': 'SetShuffle',
+    'audio': 'SetAudioStreamIndex', 'subtitle': 'SetSubtitleStreamIndex',
+    'message': 'DisplayMessage'}
+CONTROL_ACTIONS_WITH_VALUE = [
+    'seek', 'volume', 'repeat', 'shuffle', 'audio', 'subtitle', 'message',
+    'play-item']
+
+
+def control_call(device, action, value):
+    """Return the coroutine that sends a `control` action."""
+    simple = {
+        'play': device.media_play, 'pause': device.media_pause,
+        'playpause': device.media_play_pause, 'stop': device.media_stop,
+        'next': device.media_next, 'previous': device.media_previous,
+        'volumeup': device.volume_up, 'volumedown': device.volume_down,
+        'mute': lambda: device.set_mute(True),
+        'unmute': lambda: device.set_mute(False),
+        'togglemute': device.toggle_mute,
+    }
+    if action in simple:
+        return simple[action]()
+    try:
+        if action == 'seek':
+            return device.media_seek(float(value))
+        if action == 'volume':
+            return device.set_volume(int(value))
+        if action == 'repeat':
+            return device.set_repeat_mode(value)
+        if action == 'shuffle':
+            if value not in ('on', 'off'):
+                raise ValueError('shuffle takes on or off')
+            return device.set_shuffle(value == 'on')
+        if action == 'audio':
+            return device.set_audio_stream_index(int(value))
+        if action == 'subtitle':
+            return device.set_subtitle_stream_index(int(value))
+        if action == 'message':
+            return device.send_message(value, header='pyEmby', timeout=10)
+        if action == 'play-item':
+            return device.play_items([value])
+    except ValueError as err:
+        raise SystemExit('Invalid value for {}: {}'.format(action, err))
+    raise SystemExit('Unknown action {}'.format(action))
 
 
 def describe(device):
@@ -217,12 +277,15 @@ async def run(args):
             await wait_registered(emby, args.timeout)
             device = find_device(emby, args.device)
             print('Before: {}  {}'.format(device.name, describe(device)))
-            action = {'play': device.media_play, 'pause': device.media_pause,
-                      'stop': device.media_stop, 'next': device.media_next,
-                      'previous': device.media_previous}.get(args.action)
+            if args.action not in ('play', 'pause', 'playpause', 'stop',
+                                   'next', 'previous', 'seek', 'play-item') \
+                    and device.supported_commands \
+                    and not device.supports_command(
+                        CONTROL_COMMAND_NAMES.get(args.action, '')):
+                print('Note: the device does not list this command in its '
+                      'supported commands; it may ignore it.')
             try:
-                await (device.media_seek(args.position)
-                       if args.action == 'seek' else action())
+                await control_call(device, args.action, args.value)
             except EmbyError as err:
                 raise SystemExit('Command failed: {}'.format(err))
             await asyncio.sleep(2)  # let the websocket report the change

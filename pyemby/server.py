@@ -451,8 +451,11 @@ class EmbyServer(object):
             return None
 
     async def _post(
-            self, url: str, params: dict[str, Any] | None = None) -> str:
+            self, url: str, params: dict[str, Any] | None = None,
+            json_body: dict[str, Any] | None = None) -> str:
         """POST to url and return the response text.
+
+        json_body, if given, is sent as the JSON request body.
 
         Raises EmbyAuthError if the API key is rejected, EmbyConnectionError
         if the server can't be reached or answers with a 5xx error, and
@@ -462,8 +465,8 @@ class EmbyServer(object):
         try:
             response = await _wait_with_timeout(
                 self._get_session().post(
-                    url, params=params or {}, headers=self._headers,
-                    ssl=False),
+                    url, params=params or {}, json=json_body,
+                    headers=self._headers, ssl=False),
                 DEFAULT_TIMEOUT)
         except asyncio.TimeoutError as err:
             raise EmbyConnectionError(

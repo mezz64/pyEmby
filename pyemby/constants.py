@@ -29,3 +29,18 @@ STATE_PLAYING = 'Playing'
 STATE_PAUSED = 'Paused'
 STATE_IDLE = 'Idle'
 STATE_OFF = 'Off'
+
+# EmbyDevice.repeat_mode values, accepted by EmbyDevice.set_repeat_mode().
+REPEAT_NONE = 'RepeatNone'
+REPEAT_ALL = 'RepeatAll'
+REPEAT_ONE = 'RepeatOne'
+REPEAT_MODES = (REPEAT_NONE, REPEAT_ALL, REPEAT_ONE)
+
+# How EmbyDevice.play_items() adds items to the device's queue.
+PLAY_NOW = 'PlayNow'
+PLAY_NEXT = 'PlayNext'
+PLAY_LAST = 'PlayLast'
+PLAY_SHUFFLE = 'PlayShuffle'
+PLAY_INSTANT_MIX = 'PlayInstantMix'
+PLAY_COMMANDS = (PLAY_NOW, PLAY_NEXT, PLAY_LAST, PLAY_SHUFFLE,
+                 PLAY_INSTANT_MIX)

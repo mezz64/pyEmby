@@ -20,7 +20,7 @@ from typing import Any, TypeVar
 
 import aiohttp
 
-from pyemby.device import EmbyDevice, Session
+from pyemby.device import EmbyDevice, Session, watched_values
 from pyemby.constants import (
     __version__, DEFAULT_TIMEOUT, DEFAULT_HEADERS, API_URL, SOCKET_URL,
     RECONNECT_MAX_DELAY, PYEMBY_CLIENT, PYEMBY_DEVICE_NAME,
@@ -795,8 +795,10 @@ class EmbyServer(object):
         """ Check device state to see if we need to fire the callback.
 
         True if either state is 'Playing'
-        False if both states are: 'Paused', 'Idle', or 'Off'
         True on any state transition.
+        True if a watched value changed (volume, mute, repeat, shuffle,
+        remote control support, supported commands, ...).
+        Otherwise False, and always False for theme media.
         """
         old_state = existing.state
         if 'NowPlayingItem' in existing.session_raw:
@@ -827,6 +829,8 @@ class EmbyServer(object):
         elif old_state == STATE_PLAYING or new_state == STATE_PLAYING:
             return True
         elif old_state != new_state:
+            return True
+        elif watched_values(existing.session_raw) != watched_values(new):
             return True
         else:
             return False

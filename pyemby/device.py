@@ -27,6 +27,15 @@ class PlayState(TypedDict, total=False):
 
     PositionTicks: int
     IsPaused: bool
+    IsMuted: bool
+    VolumeLevel: int
+    RepeatMode: str
+    Shuffle: bool
+    PlaybackRate: float
+    CanSeek: bool
+    PlayMethod: str
+    AudioStreamIndex: int
+    SubtitleStreamIndex: int
 
 
 class NowPlayingItem(TypedDict, total=False):
@@ -60,10 +69,36 @@ class Session(TypedDict, total=False):
     DeviceName: str
     Client: str
     UserName: str
+    UserId: str
+    DeviceType: str
     ApplicationVersion: str
     SupportsRemoteControl: bool
+    SupportedCommands: list[str]
+    PlayableMediaTypes: list[str]
     NowPlayingItem: NowPlayingItem
     PlayState: PlayState
+
+
+# Session values that are worth an update callback when they change, even
+# while the device is paused or idle. (While playing, every update fires.)
+_WATCHED_SESSION_KEYS = (
+    'DeviceName', 'UserName', 'UserId', 'DeviceType', 'ApplicationVersion',
+    'SupportsRemoteControl', 'SupportedCommands', 'PlayableMediaTypes')
+_WATCHED_PLAYSTATE_KEYS = (
+    'IsMuted', 'VolumeLevel', 'RepeatMode', 'Shuffle', 'PlaybackRate',
+    'CanSeek', 'PlayMethod', 'AudioStreamIndex', 'SubtitleStreamIndex')
+
+
+def watched_values(session: Session) -> tuple[Any, ...]:
+    """Return the session values whose change should notify listeners.
+
+    Compared by EmbyServer.update_check to report changes such as volume,
+    mute or remote control support on a device that isn't playing.
+    """
+    play_state: Any = session.get('PlayState') or {}
+    raw: Any = session
+    return (tuple(raw.get(key) for key in _WATCHED_SESSION_KEYS)
+            + tuple(play_state.get(key) for key in _WATCHED_PLAYSTATE_KEYS))
 
 
 class EmbyDevice(object):
@@ -311,6 +346,79 @@ class EmbyDevice(object):
     def supports_remote_control(self) -> bool:
         """ Return remote control status. """
         return self.session.get('SupportsRemoteControl', False)
+
+    @property
+    def supported_commands(self) -> list[str]:
+        """Return the general commands the client accepts.
+
+        For example 'SetVolume', 'Mute' or 'DisplayMessage'. Empty if the
+        client reports none. Playback commands (play, pause, seek, ...)
+        are not listed here.
+        """
+        return list(self.session.get('SupportedCommands') or [])
+
+    @property
+    def playable_media_types(self) -> list[str]:
+        """Return the media types the client can play, e.g. ['Video']."""
+        return list(self.session.get('PlayableMediaTypes') or [])
+
+    @property
+    def device_type(self) -> str | None:
+        """Return the device type, if the client reports one."""
+        return self.session.get('DeviceType')
+
+    @property
+    def user_id(self) -> str | None:
+        """Return the ID of the user signed in on the device."""
+        return self.session.get('UserId')
+
+    def _play_state(self) -> PlayState:
+        return self.session.get('PlayState') or {}
+
+    @property
+    def volume_level(self) -> int | None:
+        """Return the volume, 0 to 100, if the client reports it."""
+        return self._play_state().get('VolumeLevel')
+
+    @property
+    def is_muted(self) -> bool | None:
+        """Return True if the client reports it is muted."""
+        return self._play_state().get('IsMuted')
+
+    @property
+    def repeat_mode(self) -> str | None:
+        """Return 'RepeatNone', 'RepeatAll' or 'RepeatOne'."""
+        return self._play_state().get('RepeatMode')
+
+    @property
+    def shuffle(self) -> bool | None:
+        """Return True if the client is shuffling its queue."""
+        return self._play_state().get('Shuffle')
+
+    @property
+    def playback_rate(self) -> float | None:
+        """Return the playback speed, 1 for normal speed."""
+        return self._play_state().get('PlaybackRate')
+
+    @property
+    def can_seek(self) -> bool:
+        """Return True if the current media can be seeked."""
+        return bool(self._play_state().get('CanSeek', False))
+
+    @property
+    def play_method(self) -> str | None:
+        """Return 'DirectPlay', 'DirectStream' or 'Transcode' while playing."""
+        return self._play_state().get('PlayMethod')
+
+    @property
+    def audio_stream_index(self) -> int | None:
+        """Return the index of the audio stream being played."""
+        return self._play_state().get('AudioStreamIndex')
+
+    @property
+    def subtitle_stream_index(self) -> int | None:
+        """Return the index of the subtitle stream shown; -1 means off."""
+        return self._play_state().get('SubtitleStreamIndex')
 
     async def set_playstate(self, state: str, pos: float = 0) -> None:
         """Send a playstate command to this device.

@@ -48,6 +48,23 @@ AUDIO_SESSION = dict(
 )
 
 
+# Field names and types as Emby 4.11 reports them while a video plays.
+DETAILED_SESSION = dict(
+    EPISODE_SESSION,
+    UserId='user-1',
+    DeviceType='Tv',
+    SupportedCommands=['DisplayContent', 'Mute', 'Unmute', 'ToggleMute',
+                       'SetVolume', 'DisplayMessage'],
+    PlayableMediaTypes=['Video', 'Audio'],
+    PlayState={
+        'IsPaused': False, 'PositionTicks': 6000000000, 'CanSeek': True,
+        'IsMuted': False, 'VolumeLevel': 35, 'RepeatMode': 'RepeatNone',
+        'Shuffle': False, 'PlaybackRate': 1.5, 'PlayMethod': 'Transcode',
+        'AudioStreamIndex': 1, 'SubtitleStreamIndex': -1,
+    },
+)
+
+
 class FakeServer:
     """Minimal stand-in for EmbyServer used by EmbyDevice."""
 
@@ -162,6 +179,47 @@ class TestDeviceMedia(unittest.TestCase):
             dev.media_image_url,
             'http://emby.local:8096/Items/item-42/Images/Primary'
             '?width=500&tag=primary-tag&api_key=secret')
+
+
+class TestDeviceSessionState(unittest.TestCase):
+
+    def test_reports_session_state(self):
+        dev = make_device(DETAILED_SESSION)
+        self.assertEqual(dev.supported_commands,
+                         ['DisplayContent', 'Mute', 'Unmute', 'ToggleMute',
+                          'SetVolume', 'DisplayMessage'])
+        self.assertEqual(dev.playable_media_types, ['Video', 'Audio'])
+        self.assertEqual(dev.device_type, 'Tv')
+        self.assertEqual(dev.user_id, 'user-1')
+        self.assertEqual(dev.volume_level, 35)
+        self.assertIs(dev.is_muted, False)
+        self.assertEqual(dev.repeat_mode, 'RepeatNone')
+        self.assertIs(dev.shuffle, False)
+        self.assertEqual(dev.playback_rate, 1.5)
+        self.assertTrue(dev.can_seek)
+        self.assertEqual(dev.play_method, 'Transcode')
+        self.assertEqual(dev.audio_stream_index, 1)
+        self.assertEqual(dev.subtitle_stream_index, -1)
+
+    def test_missing_values(self):
+        session = copy.deepcopy(IDLE_SESSION)
+        del session['PlayState']
+        dev = make_device(session)
+        self.assertEqual(dev.supported_commands, [])
+        self.assertEqual(dev.playable_media_types, [])
+        self.assertFalse(dev.can_seek)
+        for prop in ('device_type', 'user_id', 'volume_level', 'is_muted',
+                     'repeat_mode', 'shuffle', 'playback_rate',
+                     'play_method', 'audio_stream_index',
+                     'subtitle_stream_index'):
+            self.assertIsNone(getattr(dev, prop), prop)
+
+    def test_lists_are_copies(self):
+        dev = make_device(DETAILED_SESSION)
+        dev.supported_commands.append('Bogus')
+        dev.playable_media_types.clear()
+        self.assertNotIn('Bogus', dev.supported_commands)
+        self.assertEqual(dev.playable_media_types, ['Video', 'Audio'])
 
 
 if __name__ == '__main__':

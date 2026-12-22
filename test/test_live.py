@@ -51,7 +51,12 @@ class TestLiveServer(unittest.IsolatedAsyncioTestCase):
                                                  device.client))
             # Every property must be readable on real data.
             for prop in ('name', 'username', 'app_version', 'state',
-                         'is_nowplaying',
+                         'is_nowplaying', 'supported_commands',
+                         'playable_media_types', 'device_type', 'user_id',
+                         'volume_level', 'is_muted', 'repeat_mode',
+                         'shuffle', 'playback_rate', 'can_seek',
+                         'play_method', 'audio_stream_index',
+                         'subtitle_stream_index',
                          'supports_remote_control', 'media_title',
                          'media_type', 'media_artist', 'media_image_url',
                          'media_position', 'media_runtime',

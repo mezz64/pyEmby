@@ -13,7 +13,8 @@ from pyemby import EmbyDevice, EmbyServer
 from pyemby.constants import STATE_OFF
 from pyemby.helpers import clean_none_dict_values
 
-from test.test_device import AUDIO_SESSION, EPISODE_SESSION, IDLE_SESSION
+from test.test_device import (
+    AUDIO_SESSION, DETAILED_SESSION, EPISODE_SESSION, IDLE_SESSION)
 
 DEV_NAME = 'device-1.Emby Theater'
 OWN_API_ID = 123456
@@ -93,6 +94,18 @@ class TestDeviceTracking(ServerTestCase):
         self.feed(IDLE_SESSION)
         self.feed(IDLE_SESSION)
         self.assertEqual(self.update_calls, [])
+
+    def test_paused_volume_change_fires_update(self):
+        paused = copy.deepcopy(DETAILED_SESSION)
+        paused['PlayState']['IsPaused'] = True
+        louder = copy.deepcopy(paused)
+        louder['PlayState']['VolumeLevel'] = 80
+        self.feed(paused)
+        self.feed(paused)
+        self.assertEqual(self.update_calls, [])
+        self.feed(louder)
+        self.assertEqual(self.update_calls, [DEV_NAME])
+        self.assertEqual(self.server.devices[DEV_NAME].volume_level, 80)
 
     def test_device_going_away_is_marked_stale(self):
         self.feed(IDLE_SESSION)
@@ -212,6 +225,39 @@ class TestUpdateCheck(unittest.TestCase):
         theme = copy.deepcopy(EPISODE_SESSION)
         theme['NowPlayingItem']['IsThemeMedia'] = True
         self.assertFalse(self.check(IDLE_SESSION, theme))
+
+    def paused(self, **play_state):
+        session = copy.deepcopy(DETAILED_SESSION)
+        session['PlayState'].update(IsPaused=True, **play_state)
+        return session
+
+    def test_steady_detailed_paused_does_not_update(self):
+        self.assertFalse(self.check(self.paused(), self.paused()))
+
+    def test_paused_volume_or_mute_change_updates(self):
+        self.assertTrue(self.check(self.paused(), self.paused(VolumeLevel=80)))
+        self.assertTrue(self.check(self.paused(), self.paused(IsMuted=True)))
+        self.assertTrue(self.check(self.paused(),
+                                   self.paused(RepeatMode='RepeatAll')))
+        self.assertTrue(self.check(self.paused(), self.paused(Shuffle=True)))
+
+    def test_paused_position_change_does_not_update(self):
+        self.assertFalse(self.check(self.paused(),
+                                    self.paused(PositionTicks=1)))
+
+    def test_idle_remote_control_change_updates(self):
+        controllable = dict(IDLE_SESSION, SupportsRemoteControl=True)
+        not_controllable = dict(IDLE_SESSION, SupportsRemoteControl=False)
+        self.assertTrue(self.check(not_controllable, controllable))
+
+    def test_idle_supported_commands_change_updates(self):
+        self.assertTrue(self.check(
+            IDLE_SESSION, dict(IDLE_SESSION, SupportedCommands=['Mute'])))
+
+    def test_theme_media_still_suppressed_with_changes(self):
+        theme = self.paused(VolumeLevel=80)
+        theme['NowPlayingItem']['IsThemeMedia'] = True
+        self.assertFalse(self.check(self.paused(), theme))
 
 
 class TestHelpers(unittest.TestCase):

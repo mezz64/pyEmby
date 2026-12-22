@@ -114,9 +114,29 @@ def print_devices(emby):
     if not emby.devices:
         print('No client sessions reported by the server.')
     for key, device in sorted(emby.devices.items()):
-        print('{}  ({}, user: {})\n    key: {}\n    {}'.format(
+        print('{}  ({}, user: {})\n    key: {}\n    {}\n    {}'.format(
             device.name, device.client, device.username or '-', key,
-            describe(device)))
+            describe(device), describe_details(device)))
+
+
+def describe_details(device):
+    """One line with the device's player details and supported commands."""
+    parts = []
+    if device.volume_level is not None:
+        parts.append('volume {}'.format(device.volume_level))
+    if device.is_muted:
+        parts.append('muted')
+    if device.repeat_mode and device.repeat_mode != 'RepeatNone':
+        parts.append(device.repeat_mode)
+    if device.shuffle:
+        parts.append('shuffle')
+    if device.play_method:
+        parts.append(device.play_method)
+    if device.playback_rate not in (None, 1):
+        parts.append('speed {}'.format(device.playback_rate))
+    parts.append('commands: {}'.format(
+        ', '.join(device.supported_commands) or 'none'))
+    return '  '.join(parts)
 
 
 async def wait_registered(emby, timeout):

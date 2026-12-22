@@ -79,7 +79,7 @@ await device.media_seek(90)   # seconds
 ### Callbacks
 * `add_new_devices_callback(callback)`: called when new devices are discovered, or when a known device becomes active again.
 * `add_stale_devices_callback(callback)`: called with the device key when a device is no longer in the session list.
-* `add_update_callback(callback, device_key)` / `remove_update_callback(callback, device_key)`: called with the device key when that device's playback state changes.
+* `add_update_callback(callback, device_key)` / `remove_update_callback(callback, device_key)`: called with the device key when that device changes: on every update while it plays, and while paused or idle when its state or one of its player, capability or identity properties (see `EmbyDevice` below) changes.
 * `add_connection_callback(callback)` / `remove_connection_callback(callback)`: called with `True` when live updates start, and `False` when the connection to the server is lost or stopped. On a reconnect, the session list is reloaded before `True` is reported, so device states are already current.
 
 ### Properties
@@ -124,8 +124,10 @@ The background connection started by `start()` never raises. It logs failures an
 ## `EmbyDevice`
 
 ### Properties
-* Identity: `unique_id` (the Emby device ID), `session_id`, `name`, `client` (the app, e.g. `Emby for Android`), `app_version` (the app's version), `username`, `supports_remote_control`
+* Identity: `unique_id` (the Emby device ID), `session_id`, `name`, `client` (the app, e.g. `Emby for Android`), `app_version` (the app's version), `username`, `user_id`, `supports_remote_control`
 * State: `state` (`Playing`, `Paused`, `Idle`, `Off`), `is_active`, `is_nowplaying`
+* Player: `volume_level` (0 to 100), `is_muted`, `repeat_mode` (`RepeatNone`, `RepeatAll`, `RepeatOne`), `shuffle`, `playback_rate`, `can_seek`, `play_method` (`DirectPlay`, `DirectStream`, `Transcode`), `audio_stream_index`, `subtitle_stream_index` (`-1` when subtitles are off). Each is `None` when the client doesn't report it; clients differ in what they report.
+* Capabilities: `supported_commands` (the general commands the client accepts, such as `SetVolume`, `Mute` or `DisplayMessage`), `playable_media_types` (e.g. `['Video', 'Audio']`), `device_type`
 * Media: `media_id`, `media_type`, `media_title`, `media_series_title`, `media_season`, `media_episode`, `media_album_name`, `media_artist`, `media_album_artist`, `media_image_url`
 * Progress (in seconds): `media_position`, `media_runtime`, `media_percent_played`
 * `session_raw`: the raw session dictionary from the server

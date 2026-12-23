@@ -10,7 +10,8 @@ Connection settings come from flags or environment variables:
 
 Commands:
 
-    monitor              watch devices and print every event (default)
+    monitor              watch devices, connection changes and other
+                         server messages (default)
     info                 register once, list sessions, exit
     control KEY ACTION [VALUE]
                          send a command; ACTION is one of:
@@ -243,9 +244,15 @@ async def monitor(emby):
             else 'disconnected: device states are not being updated'),
             flush=True)
 
+    def on_event(message_type, data):
+        print('{:7.1f}s  event    {}  {:.200}'.format(
+            time.monotonic() - started, message_type,
+            json.dumps(data) if data not in ('', None) else ''), flush=True)
+
     emby.add_new_devices_callback(on_new)
     emby.add_stale_devices_callback(on_stale)
     emby.add_connection_callback(on_connection)
+    emby.add_event_callback(on_event)
     emby.start()
     print('Monitoring {} (Ctrl-C to quit)'.format(emby.construct_url(API_URL)),
           flush=True)

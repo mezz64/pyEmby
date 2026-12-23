@@ -16,7 +16,7 @@ import unittest
 
 from pyemby import (
     EmbyAuthError, EmbyConnectionError, EmbyDevice, EmbyError, EmbyServer)
-from pyemby.constants import API_URL
+from pyemby.constants import API_URL, FAST_RECONNECT_DELAY
 
 HOST = os.environ.get('EMBY_HOST')
 API_KEY = os.environ.get('EMBY_API_KEY')
@@ -103,6 +103,19 @@ class TestLiveServer(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
         self.assertEqual(events, [True, False, True, False])
         self.assertFalse(self.emby.connected)
+
+    async def test_drop_reconnects_fast(self):
+        """With the real delays, a dropped connection is back within the
+        fast retry interval, not the 10 s first backoff step."""
+        events = []
+        self.emby.add_connection_callback(events.append)
+        self.emby.start()
+        await wait_until(lambda: events == [True])
+        loop = asyncio.get_running_loop()
+        dropped = loop.time()
+        await self.emby.wsck.close()  # simulate the connection dropping
+        await wait_until(lambda: events == [True, False, True], timeout=9)
+        self.assertLess(loop.time() - dropped, FAST_RECONNECT_DELAY + 3)
 
     async def test_reconnect_reloads_sessions(self):
         """Dropping the websocket reconnects and reloads the session list

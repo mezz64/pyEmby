@@ -23,7 +23,8 @@ import aiohttp
 from pyemby.device import EmbyDevice, Session, watched_values
 from pyemby.constants import (
     __version__, DEFAULT_TIMEOUT, DEFAULT_HEADERS, API_URL, SOCKET_URL,
-    RECONNECT_MAX_DELAY, PYEMBY_CLIENT, PYEMBY_DEVICE_NAME,
+    RECONNECT_MAX_DELAY, FAST_RECONNECT_DELAY, FAST_RECONNECT_WINDOW,
+    PYEMBY_CLIENT, PYEMBY_DEVICE_NAME,
     STATE_PAUSED, STATE_PLAYING, STATE_IDLE)
 from pyemby.exceptions import (
     EmbyError, EmbyAuthError, EmbyConnectionError)
@@ -181,6 +182,7 @@ class EmbyServer(object):
         self._stale_devices_callbacks: list[Callable[[str], None]] = []
         self._update_callbacks: list[tuple[Callable[[str], None], str]] = []
         self._connection_callbacks: list[Callable[[bool], None]] = []
+        self._event_callbacks: list[Callable[[str, Any], None]] = []
 
         self._connected = False
         self._shutdown = False
@@ -288,6 +290,29 @@ class EmbyServer(object):
         """Remove a registered connection callback."""
         if callback in self._connection_callbacks:
             self._connection_callbacks.remove(callback)
+
+    def add_event_callback(
+            self, callback: Callable[[str, Any], None]) -> None:
+        """Register a callback for server messages other than session updates.
+
+        Called with the message type and its data, e.g.
+        ('RestartRequired', ''). Which messages arrive depends on the server
+        and how pyEmby signs in: with an API key, Emby 4.11 sends neither
+        user-specific messages such as LibraryChanged or UserDataChanged
+        nor a ServerRestarting notice before a restart.
+        """
+        self._event_callbacks.append(callback)
+        _LOGGER.debug('Added event callback to %s', callback)
+
+    def remove_event_callback(
+            self, callback: Callable[[str, Any], None]) -> None:
+        """Remove a registered event callback."""
+        if callback in self._event_callbacks:
+            self._event_callbacks.remove(callback)
+
+    def _do_event_callback(self, message_type: str, data: Any) -> None:
+        for callback in self._event_callbacks:
+            self._event_loop.call_soon(callback, message_type, data)
 
     def _set_connected(self, connected: bool) -> None:
         """Record the connection state and notify callbacks on a change."""
@@ -601,6 +626,7 @@ class EmbyServer(object):
             self.construct_url(SOCKET_URL), self._api_id)
 
         fail_count = 0
+        down_since: float | None = None
         while True:
             _LOGGER.debug('Attempting Socket Connection.')
             try:
@@ -620,6 +646,7 @@ class EmbyServer(object):
 
                 _LOGGER.debug('Socket Connected!')
                 fail_count = 0
+                down_since = None
 
                 # Emby only pushes session updates when something changes,
                 # so after a (re)connect nothing would arrive to correct
@@ -654,8 +681,13 @@ class EmbyServer(object):
                 # (stop()) is a BaseException and is not caught here.
                 self._set_connected(False)
                 if not self._shutdown:
-                    fail_count += 1
-                    delay = self._reconnect_delay(fail_count)
+                    now = self._event_loop.time()
+                    if down_since is None:
+                        down_since = now
+                    if now - down_since >= FAST_RECONNECT_WINDOW:
+                        fail_count += 1
+                    delay = self._next_reconnect_delay(
+                        now - down_since, fail_count)
                     _LOGGER.debug('Websocket unintentionally closed.'
                                   ' Trying reconnect in %ss. Error: %s',
                                   delay, err)
@@ -682,6 +714,20 @@ class EmbyServer(object):
         except Exception:  # pylint: disable=broad-except
             _LOGGER.exception('Error processing reloaded Emby sessions')
 
+    def _next_reconnect_delay(
+            self, down_for: float, fail_count: int) -> float:
+        """Seconds to wait before the next reconnect attempt.
+
+        down_for is how long the connection has been down. For the first
+        FAST_RECONNECT_WINDOW seconds pyEmby retries every
+        FAST_RECONNECT_DELAY seconds, so it is back within seconds of a
+        server restart (Emby sends no notice before restarting). After
+        that it backs off, counting fail_count failures since the window.
+        """
+        if down_for < FAST_RECONNECT_WINDOW:
+            return min(self._reconnect_delay(1), FAST_RECONNECT_DELAY)
+        return self._reconnect_delay(fail_count)
+
     @staticmethod
     def _reconnect_delay(fail_count: int) -> int:
         """Seconds to wait before reconnect attempt number fail_count."""
@@ -698,14 +744,8 @@ class EmbyServer(object):
             self._sessions = clean_none_dict_values(msgdata)
             # Check for new devices and update as needed.
             self.update_device_list(self._sessions)
-        """
-        May process other message types in the future.
-        Other known types are:
-        - Ping (no data)
-        - PlaybackStarted
-        - PlaybackStopped
-        - SessionEnded
-        """
+            return
+        self._do_event_callback(msgtype, msgdata)
 
     def _is_pyemby_session(self, session: Session) -> bool:
         """Return True if a session belongs to pyEmby rather than a player.

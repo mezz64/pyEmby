@@ -80,7 +80,8 @@ await device.media_seek(90)   # seconds
 * `add_new_devices_callback(callback)`: called when new devices are discovered, or when a known device becomes active again.
 * `add_stale_devices_callback(callback)`: called with the device key when a device is no longer in the session list.
 * `add_update_callback(callback, device_key)` / `remove_update_callback(callback, device_key)`: called with the device key when that device changes: on every update while it plays, and while paused or idle when its state or one of its player, capability or identity properties (see `EmbyDevice` below) changes.
-* `add_connection_callback(callback)` / `remove_connection_callback(callback)`: called with `True` when live updates start, and `False` when the connection to the server is lost or stopped. On a reconnect, the session list is reloaded before `True` is reported, so device states are already current.
+* `add_connection_callback(callback)` / `remove_connection_callback(callback)`: called with `True` when live updates start, and `False` when the connection to the server is lost or stopped. On a reconnect, the session list is reloaded before `True` is reported, so device states are already current. When the connection drops, pyEmby retries every 5 seconds for the first minute, then backs off (10, 15, 20, ... seconds, up to 60), so after a server restart it is back within seconds of the server.
+* `add_event_callback(callback)` / `remove_event_callback(callback)`: called with `(message_type, data)` for every server message other than session updates, e.g. `('RestartRequired', '')`. What arrives depends on the server: with an API key, Emby 4.11 sends no `ServerRestarting` notice before a restart, and it only sends user-specific messages such as `LibraryChanged` and `UserDataChanged` to connections signed in as a user.
 
 ### Properties
 * `devices`: dictionary of `EmbyDevice` objects keyed by `<DeviceId>.<Client>`

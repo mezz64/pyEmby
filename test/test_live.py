@@ -193,6 +193,33 @@ class TestLiveServer(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(info['ServerName'])
         self.assertTrue(info['Version'])
 
+    async def test_users(self):
+        users = await self.emby.get_users()
+        self.assertTrue(users, 'expected at least one user on the server')
+        self.assertEqual([user.name.casefold() for user in users],
+                         sorted(user.name.casefold() for user in users))
+        info = await self.emby.get_server_info()
+        for user in users:
+            self.assertTrue(user.id)
+            self.assertTrue(user.name)
+            self.assertEqual(user.server_id, info['Id'])
+            # Every property must be readable on real data.
+            for prop in ('is_administrator', 'is_hidden', 'is_disabled',
+                         'has_password', 'primary_image_tag',
+                         'last_activity_date', 'last_login_date'):
+                getattr(user, prop)
+        self.assertTrue(any(user.is_administrator for user in users))
+
+        one = await self.emby.get_user(users[0].id)
+        self.assertEqual(one.id, users[0].id)
+        self.assertEqual(one.name, users[0].name)
+
+    async def test_unknown_user_is_emby_error(self):
+        with self.assertRaises(EmbyError) as ctx:
+            await self.emby.get_user('0' * 32)
+        self.assertNotIsInstance(
+            ctx.exception, (EmbyAuthError, EmbyConnectionError))
+
     async def test_wrong_port_is_connection_error(self):
         wrong = EmbyServer(HOST, API_KEY, port=1, ssl=SSL)
         self.addAsyncCleanup(wrong.stop)

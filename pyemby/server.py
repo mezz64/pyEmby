@@ -14,6 +14,7 @@ import ipaddress
 import logging
 import json
 import uuid
+from urllib.parse import quote
 import asyncio
 import warnings
 from typing import Any, TypeVar
@@ -29,10 +30,15 @@ from pyemby.constants import (
 from pyemby.exceptions import (
     EmbyError, EmbyAuthError, EmbyConnectionError)
 from pyemby.helpers import deprecated_name, clean_none_dict_values
+from pyemby.user import EmbyUser
 
 _LOGGER = logging.getLogger(__name__)
 
 _T = TypeVar('_T')
+
+
+class _NotFoundError(EmbyConnectionError):
+    """HTTP 404 from a GET; callers that expect one turn it into EmbyError."""
 
 
 async def _wait_with_timeout(awaitable: Awaitable[_T], timeout: float) -> _T:
@@ -573,6 +579,8 @@ class EmbyServer(object):
                 raise EmbyAuthError(
                     'Emby server rejected the API key (HTTP {})'.format(
                         response.status))
+            if response.status == 404:
+                raise _NotFoundError('Emby server returned HTTP 404')
             if response.status != 200:
                 raise EmbyConnectionError(
                     'Emby server returned HTTP {}'.format(response.status))
@@ -615,6 +623,52 @@ class EmbyServer(object):
                 'Unexpected response from {}; is this an Emby '
                 'server?'.format(url))
         return info
+
+    async def get_users(self) -> list[EmbyUser]:
+        """Return all user accounts on the server, sorted by name.
+
+        Hidden and disabled users are included; check is_hidden and
+        is_disabled to leave them out. Like get_server_info(), this can be
+        called before start().
+
+        Raises EmbyAuthError if the API key is rejected, and
+        EmbyConnectionError if the server can't be reached.
+        """
+        base = self.construct_url(API_URL)
+        url = '{}/Users/Query'.format(base)
+        try:
+            data = await self._get_json(url)
+        except _NotFoundError:
+            # Servers older than Emby 4.8 only have the plain list.
+            url = '{}/Users'.format(base)
+            data = await self._get_json(url)
+        if isinstance(data, dict):
+            data = data.get('Items')
+        if not isinstance(data, list):
+            raise EmbyConnectionError(
+                'Unexpected response from {}'.format(url))
+        users = [EmbyUser(user) for user in data
+                 if isinstance(user, dict) and user.get('Id')]
+        return sorted(users, key=lambda user: user.name.casefold())
+
+    async def get_user(self, user_id: str) -> EmbyUser:
+        """Return the user account with the given ID.
+
+        Raises EmbyError if the server has no such user, EmbyAuthError if
+        the API key is rejected, and EmbyConnectionError if the server
+        can't be reached.
+        """
+        url = '{}/Users/{}'.format(
+            self.construct_url(API_URL), quote(str(user_id), safe=''))
+        try:
+            data = await self._get_json(url)
+        except _NotFoundError as err:
+            raise EmbyError(
+                'Emby server has no user with ID {}'.format(user_id)) from err
+        if not isinstance(data, dict) or not data.get('Id'):
+            raise EmbyConnectionError(
+                'Unexpected response from {}'.format(url))
+        return EmbyUser(data)
 
     async def socket_connection(self) -> None:
         """ Open websocket connection. """

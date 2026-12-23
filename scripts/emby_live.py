@@ -13,6 +13,7 @@ Commands:
     monitor              watch devices, connection changes and other
                          server messages (default)
     info                 register once, list sessions, exit
+    users                list the server's user accounts, exit
     control KEY ACTION [VALUE]
                          send a command; ACTION is one of:
                            play, pause, playpause, stop, next, previous,
@@ -61,6 +62,7 @@ def parse_args():
     sub = parser.add_subparsers(dest='command')
     sub.add_parser('monitor', help='watch devices and events')
     sub.add_parser('info', help='list current sessions and exit')
+    sub.add_parser('users', help='list user accounts and exit')
     ctl = sub.add_parser('control', help='send a command to a device')
     ctl.add_argument('device')
     ctl.add_argument('action', choices=sorted(
@@ -273,6 +275,23 @@ async def run(args):
                                                 info.get('Version')))
             await wait_registered(emby, args.timeout)
             print_devices(emby)
+        elif args.command == 'users':
+            try:
+                users = await emby.get_users()
+            except EmbyError as err:
+                raise SystemExit('Cannot list users: {}'.format(err))
+            for user in users:
+                flags = [name for name, on in (
+                    ('admin', user.is_administrator),
+                    ('hidden', user.is_hidden),
+                    ('disabled', user.is_disabled),
+                    ('no password', not user.has_password)) if on]
+                last = user.last_activity_date
+                print('{:<20} {}  last active {}  {}'.format(
+                    user.name, user.id,
+                    last.strftime('%Y-%m-%d %H:%M UTC') if last else 'never',
+                    ', '.join(flags)))
+            print('{} user(s)'.format(len(users)))
         elif args.command == 'capture':
             await wait_registered(emby, args.timeout)
             with open(args.file, 'w', encoding='utf-8') as handle:

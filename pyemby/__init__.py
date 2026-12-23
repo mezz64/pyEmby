@@ -9,4 +9,5 @@ Licensed under the MIT license.
 
 from .server import EmbyServer
 from .device import EmbyDevice
+from .user import EmbyUser
 from .exceptions import EmbyError, EmbyAuthError, EmbyConnectionError

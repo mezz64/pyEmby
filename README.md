@@ -7,6 +7,7 @@ pyEmby is an asyncio Python library for the [Emby Media Server](https://emby.med
 
 * **`EmbyServer`**: connects to the server, loads the current sessions, then subscribes to session updates over a websocket. It keeps a dictionary of `EmbyDevice` objects and calls your callbacks when devices appear, change, or go away. The websocket reconnects automatically if the connection drops.
 * **`EmbyDevice`**: one Emby client session (a TV app, web browser, phone, etc.). It exposes what is playing (title, series/season/episode, album/artist, artwork, position, runtime) and the playback state, and can send play, pause, stop, next, previous, and seek commands.
+* **`EmbyUser`**: one user account on the server, as returned by `get_users()` and `get_user()`.
 
 pyEmby was written mainly for the [Home Assistant Emby integration](https://www.home-assistant.io/integrations/emby/). The integration's source is a complete usage example.
 
@@ -94,11 +95,13 @@ await device.media_seek(90)   # seconds
 * `start()`: register with the server and open the websocket. This call blocks if pyEmby owns the event loop.
 * `stop()` *(coroutine)*: close the websocket and stop reconnecting
 * `get_server_info()` *(coroutine)*: the server's `/System/Info` as a dictionary, including `Id`, `ServerName` and `Version`. It needs a valid API key, so it checks the connection and the key in one call, and it works without calling `start()`. It raises the exceptions below.
+* `get_users()` *(coroutine)*: every user account on the server as a list of `EmbyUser`, sorted by name. Hidden and disabled users are included; filter on `is_hidden` and `is_disabled` to leave them out. Like `get_server_info()`, it works without calling `start()`.
+* `get_user(user_id)` *(coroutine)*: one `EmbyUser` by ID, e.g. `device.user_id`. If the server has no such user, it raises `EmbyError` (not `EmbyConnectionError`).
 * `async_get_latest_items(user_id, limit=3, is_played='false', include_item_types='episode')` *(coroutine)*: the most recently added library items for a user
 
 ### Errors
 
-`get_server_info()` and the `EmbyDevice` command functions raise these exceptions, all importable from `pyemby`:
+`get_server_info()`, `get_users()`, `get_user()` and the `EmbyDevice` command functions raise these exceptions, all importable from `pyemby`:
 
 * `EmbyAuthError`: the server rejected the API key (HTTP 401 or 403).
 * `EmbyConnectionError`: the server couldn't be reached, timed out, returned another HTTP error, or didn't answer like an Emby server. For device commands, only server errors (HTTP 5xx) count here.
@@ -152,6 +155,22 @@ Clients differ in which of these they accept, and a client may ignore a command 
 
 All of these raise the exceptions described under *Errors* when the server refuses the command or can't be reached, and `ValueError` for an out-of-range value.
 
+## `EmbyUser`
+
+A snapshot of one user account, taken when it was fetched. Call `get_users()` or `get_user()` again for current values.
+
+* `id`: the user's ID, the same as `EmbyDevice.user_id`
+* `name`, `server_id`
+* `is_administrator`, `is_hidden` (not shown on the server's login screen), `is_disabled` (not allowed to sign in), `has_password`
+* `primary_image_tag`: the tag of the user's profile picture, or `None`
+* `last_activity_date`, `last_login_date`: timezone-aware `datetime`s in UTC, or `None`
+* `raw`: the raw user dictionary from the server
+
+```python
+users = await emby.get_users()
+choices = {user.id: user.name for user in users if not user.is_disabled}
+```
+
 ## Describing devices
 
 To list the server and its clients as devices (for example in Home Assistant's device registry):
@@ -201,6 +220,9 @@ Load it into your shell with `set -a; source .env; set +a`, then:
 
 # List current sessions and their state
 .venv/bin/python scripts/emby_live.py info
+
+# List the server's user accounts
+.venv/bin/python scripts/emby_live.py users
 
 # Send a command. The device can be any unique part of its name or key.
 .venv/bin/python scripts/emby_live.py control "living room" pause
